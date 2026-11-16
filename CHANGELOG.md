@@ -23,6 +23,8 @@ were not retagged.
 ### Fixed
 
 - [Visible] **The Borg no longer flees from four town monsters.** It used to treat anyone named Squint, the filthy street urchin, the battle-scarred veteran, and the mean-looking mercenary as scary, so it steered around them or ran away and spent turns before it could shop. The original only reacts to those names when they are capitalized, and the game's names are lowercase, so it never reacts to them at all. The Borg now ignores them in the same way as the original (neostryder/neo-angband#501).
+- [Visible] **The Borg now plays inside vaults it has learned about the way the original does.** It used to see every vault square as ordinary floor, so it grew wary of monsters there when the original would not. It also judged danger, chose when to flee, and chose when to back off from a monster or shoot and step away as if the vault were open floor. It now recognizes the vault squares it has learned and makes those choices as the original does, while squares it has not learned still count as ordinary floor (neostryder/neo-angband#512).
+- [Visible] **The Borg now considers the stock of every shop it has visited when it decides what to buy.** It used to look only at the shelves of the shop it was standing in. It now remembers what the other shops had for sale and weighs those items too, as the original does. A shop it has never entered stays unknown to it (neostryder/neo-angband#512).
 
 ## 1.4.0-beta.6 - 2026-11-15
 
