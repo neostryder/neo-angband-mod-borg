@@ -369,11 +369,7 @@ function borgNoticeEquipment(c: Ctx): void {
     const item = equip[i];
     if (!present(item)) continue;
 
-    /* Curse tracking (uncursable unknown from ItemView; treated removable). */
-    if (item.curses.length > 0) {
-      t[BI.WHERE_CURSED] = t[BI.WHERE_CURSED]! | BORG_EQUIP;
-      if (!t[BI.FIRST_CURSED]!) t[BI.FIRST_CURSED] = i + 1;
-    }
+    noticeCurse(c, item, BORG_EQUIP);
 
     t[BI.WEIGHT] = t[BI.WEIGHT]! + item.weight * item.number;
 
@@ -740,7 +736,7 @@ function borgNoticeEquipment(c: Ctx): void {
   /* PACK_SLOTS and power use occupied quiver entries in the C, rather than
    * the engine's weighted missile capacity used by the shopping helpers. */
   t[BI.QUIVER_SLOTS] = c.quiver.length;
-  for (const item of c.quiver) noticeAmmo(c, item);
+  for (const item of c.quiver) noticeAmmo(c, item, BORG_QUILL);
 }
 
 /** Apply an item's curse list to the CRS* traits (trait.c:1558). */
@@ -798,7 +794,7 @@ function borgNoticeInventory(c: Ctx): void {
 
     /* Ammo in the pack / quiver (trait.c:2218 -> borg_notice_ammo). */
     if (isAmmoTval(item.tval)) {
-      noticeAmmo(c, item);
+      noticeAmmo(c, item, BORG_INVEN);
       continue;
     }
 
@@ -806,10 +802,7 @@ function borgNoticeInventory(c: Ctx): void {
 
     if (borgItemNoteNeedsId(item)) t[BI.ALL_NEED_ID] = t[BI.ALL_NEED_ID]! + 1;
 
-    if (item.curses.length > 0) {
-      t[BI.WHERE_CURSED] = t[BI.WHERE_CURSED]! | BORG_INVEN;
-      if (!t[BI.FIRST_CURSED]!) t[BI.FIRST_CURSED] = 1;
-    }
+    noticeCurse(c, item, BORG_INVEN);
 
     /* has[] by role (trait.c:2243). Keyed on the resolved sval identity. */
     creditHas(c, item);
@@ -928,16 +921,23 @@ function borgNoticeInventory(c: Ctx): void {
   if (t[BI.ISWEAK]! && t[BI.FOOD]! >= 1000) t[BI.FOOD] = t[BI.FOOD]! - 1000;
 }
 
+/** borg_notice_ammo, borg_notice_equipment, and borg_notice_inventory (borg-trait.c:1143,1421,2230). */
+function noticeCurse(c: Ctx, item: ItemView, location: number): boolean {
+  if (!c.R.uncursable(item)) return false;
+  c.t[BI.WHERE_CURSED] = c.t[BI.WHERE_CURSED]! | location;
+  /* A handle survives the port's separate arrays. Reserve zero for no target. */
+  if (!c.t[BI.FIRST_CURSED]!) c.t[BI.FIRST_CURSED] = item.handle + 1;
+  return true;
+}
+
 /** borg_notice_ammo (trait.c:1118). */
-function noticeAmmo(c: Ctx, item: ItemView): void {
+function noticeAmmo(c: Ctx, item: ItemView, location: number): void {
   const { t } = c;
   t[BI.WEIGHT] = t[BI.WEIGHT]! + item.weight * item.number;
   t[BI.AMMO_COUNT] = t[BI.AMMO_COUNT]! + item.number;
   if (item.tval !== t[BI.AMMO_TVAL]!) return;
   t[BI.AMISSILES] = t[BI.AMISSILES]! + item.number;
-  if (item.curses.length > 0) {
-    t[BI.WHERE_CURSED] = t[BI.WHERE_CURSED]! | BORG_QUILL;
-    if (!t[BI.FIRST_CURSED]!) t[BI.FIRST_CURSED] = 1;
+  if (noticeCurse(c, item, location)) {
     t[BI.AMISSILES_CURSED] = t[BI.AMISSILES_CURSED]! + item.number;
     return;
   }
