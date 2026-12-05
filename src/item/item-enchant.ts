@@ -12,6 +12,7 @@
 
 import type { BorgContext, ItemView, AgentCommand } from "./types.js";
 import { BI } from "../trait/trait-index.js";
+import { borgCfg } from "../trait/config.js";
 import { TV, SVAL } from "./svals.js";
 import type { ItemDeps } from "./deps.js";
 import { trait, isIdent, withItemTarget } from "./deps.js";
@@ -19,10 +20,7 @@ import { Spell, borgSpellOkayFail, borgSpellFail } from "./magic.js";
 import { borgActivateItem, borgReadScroll } from "./item-use.js";
 import { borgDecurseAny } from "./item-decurse.js";
 
-/** borg_cfg[BORG_ENCHANT_LIMIT] stock default (borg.txt / trait config). */
-const ENCHANT_LIMIT = 12;
-
-/** Enchant equipped armour to-ac (borg_enchant_to_a, enchant.c:111). */
+/** borg_enchant_to_a (borg-item-enchant.c:140-148) caps strong enchantments at the configured limit. */
 function borgEnchantToA(
   ctx: BorgContext,
   d?: ItemDeps,
@@ -34,6 +32,7 @@ function borgEnchantToA(
   const canSpell =
     borgSpellOkayFail(ctx, Spell.ENCHANT_ARMOUR, 65, playerHas) ||
     trait(ctx, BI.AENCH_SARM) >= 1;
+  const limit = canSpell ? borgCfg().enchantLimit : 8;
 
   let best: ItemView | null = null;
   let bestA = 99;
@@ -43,7 +42,7 @@ function borgEnchantToA(
     if (!isArmourSlot(item)) continue;
     if (!isIdent(item, d)) continue;
     const a = item.toA;
-    if (canSpell ? a >= ENCHANT_LIMIT : a >= 8) continue;
+    if (a >= limit) continue;
     if (best && bestA < a) continue;
     best = item;
     bestA = a;
@@ -91,7 +90,7 @@ function borgEnchantToD(
     item.handle);
 }
 
-/** Shared weapon/bow least-enchanted selection (enchant.c:192-245). */
+/** borg_enchant_to_h and borg_enchant_to_d share the configured cap (borg-item-enchant.c:212-220,376-384). */
 function pickLeastEnchantedWeapon(
   ctx: BorgContext,
   d: ItemDeps | undefined,
@@ -101,6 +100,7 @@ function pickLeastEnchantedWeapon(
   const canSpell =
     borgSpellOkayFail(ctx, Spell.ENCHANT_WEAPON, 65, playerHas) ||
     trait(ctx, BI.AENCH_SWEP) >= 1;
+  const limit = canSpell ? borgCfg().enchantLimit : 8;
 
   let best: ItemView | null = null;
   let bestA = 99;
@@ -110,7 +110,7 @@ function pickLeastEnchantedWeapon(
     if (!isIdent(item, d)) continue;
     if (item.tval === TV.DIGGING) continue; /* skip the swap digger */
     const a = bonus(item);
-    if (canSpell ? a >= ENCHANT_LIMIT : a >= 8) continue;
+    if (a >= limit) continue;
     /* Skip a weak (< x3) non-artifact/ego bow (enchant.c:233). */
     if (
       item.tval === TV.BOW &&

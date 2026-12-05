@@ -4,7 +4,7 @@
  * spellbooks), asserting faithful thresholds and the exact commands emitted.
  */
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import type {
   AgentView,
   ItemView,
@@ -18,6 +18,7 @@ import { makeBorgRng } from "../rng.js";
 import type { BorgContext } from "../context.js";
 import { BI, BORG_EQUIP, BORG_INVEN, BORG_QUILL } from "../trait/trait-index.js";
 import { borgNotice } from "../trait/trait.js";
+import { resetBorgCfg, setBorgCfg } from "../trait/config.js";
 import { borgEnchanting } from "./item-enchant.js";
 import {
   SVAL,
@@ -167,6 +168,35 @@ describe("ammunition branding", () => {
       quiver: [item({ handle: 20, tval: TV.ARROW, number: 20 })],
     }, { NEED_BRAND_WEAPON: 1, ABRAND: 1, AMMO_TVAL: TV.ARROW });
     expect(borgEnchanting(ctx, deps)).toBeNull();
+  });
+});
+
+describe("configured enchantment limit", () => {
+  afterEach(resetBorgCfg);
+
+  it.each(["armour", "to-hit", "to-damage"])("uses a configured limit of 20 for %s", (kind) => {
+    setBorgCfg({ enchantLimit: 20 });
+    const armour = kind === "armour";
+    const scroll = item({ handle: 3, tval: TV.SCROLL,
+      sval: armour ? SVAL.scroll.star_enchant_armor! : SVAL.scroll.star_enchant_weapon! });
+    const target = item({ handle: 10, tval: armour ? TV.HARD_ARMOR : TV.SWORD,
+      toA: 13, toH: kind === "to-hit" ? 13 : 20, toD: kind === "to-damage" ? 13 : 20 });
+    const ctx = makeCtx({ cells: { "20,12": { glow: true } } }, {
+      inventory: [scroll], equipment: [target],
+    }, { NEED_ENCHANT_TO_A: Number(armour), NEED_ENCHANT_TO_H: Number(kind === "to-hit"),
+      NEED_ENCHANT_TO_D: Number(kind === "to-damage"), AENCH_SARM: Number(armour), AENCH_SWEP: Number(!armour) });
+    expect(borgEnchanting(ctx)).toEqual({ code: "read", args: { handle: 3, tgtitem: { handle: 10 } } });
+    setBorgCfg({ enchantLimit: 13 });
+    expect(borgEnchanting(ctx)).toBeNull();
+  });
+
+  it.each([7, 8])("keeps the ordinary armour scroll threshold at +8 for +%i armour", (toA) => {
+    setBorgCfg({ enchantLimit: 20 });
+    const ctx = makeCtx({ cells: { "20,12": { glow: true } } }, {
+      inventory: [item({ handle: 3, tval: TV.SCROLL, sval: SVAL.scroll.enchant_armor! })],
+      equipment: [item({ handle: 10, tval: TV.HARD_ARMOR, toA })],
+    }, { NEED_ENCHANT_TO_A: 1, AENCH_ARM: 1 });
+    expect(borgEnchanting(ctx)).toEqual(toA === 7 ? { code: "read", args: { handle: 3, tgtitem: { handle: 10 } } } : null);
   });
 });
 
