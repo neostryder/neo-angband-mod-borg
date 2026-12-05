@@ -550,13 +550,13 @@ describe("borg_near_monster_type facts", () => {
       "filthy street urchin",
       "battle-scarred veteran",
       "mean-looking mercenary",
-    ])("ignores the lowercase race name %s", (race) => {
+    ])("recognizes the lowercase race name %s", (race) => {
       const { ctx, world } = makeCtx({
         player: { grid: { x: 5, y: 5 }, cls, level, depth: 0 },
         monsters: [{ id: 4, grid: { x: 7, y: 5 }, race }],
       });
       borgNearMonsterType(ctx, 20);
-      expect(world.facts.scaryGuyOnLevel).toBe(false);
+      expect(world.facts.scaryGuyOnLevel).toBe(true);
     });
 
     it.each([
@@ -564,13 +564,13 @@ describe("borg_near_monster_type facts", () => {
       "a Filthy street urchin",
       "a Battle-scarred veteran",
       "a Mean-looking mercenary",
-    ])("matches the case-sensitive substring in %s", (race) => {
+    ])("ignores the prefixed display label %s", (race) => {
       const { ctx, world } = makeCtx({
         player: { grid: { x: 5, y: 5 }, cls, level, depth: 0 },
         monsters: [{ id: 4, grid: { x: 7, y: 5 }, race }],
       });
       borgNearMonsterType(ctx, 20);
-      expect(world.facts.scaryGuyOnLevel).toBe(true);
+      expect(world.facts.scaryGuyOnLevel).toBe(false);
     });
   });
 

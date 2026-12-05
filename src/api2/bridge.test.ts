@@ -12,6 +12,7 @@ import * as Core from "@rpgm-tools/neo-angband-core";
 import type { JsonRecord, KnownItem, LoadoutChange, LoadoutSimulation } from "@rpgm-tools/neo-angband-mod-sdk";
 import { fakeGame, knownWorld, type FakeGame } from "../harness-api2.js";
 import type { Scenario } from "../harness.js";
+import { createBorg } from "../controller.js";
 import { createBridge, type Bridge } from "./host.js";
 import { LoadoutBook, RaceBook, SIMULATIONS_PER_ROUND, gearSignature } from "./caches.js";
 import { borgTruth } from "./truth.js";
@@ -532,6 +533,23 @@ describe("the gear signature", () => {
 
 
 describe("default monster symbols through the API 2 bridge", () => {
+  it.each([["Itangast the Fire Drake", "ancient dragon", true], ["ancient dragon statue", "golem", false]] as const)(
+    "checks the bound race family of %s", async (race, family, scary) => {
+      const game = fakeGame({ scenario: {
+        player: { grid: { x: 5, y: 5 }, depth: 40, level: 40 },
+        monsters: [{ grid: { x: 6, y: 5 }, race, raceIndex: 42 }],
+      }, engine: { core: Core } });
+      game.mod.content.records = async (file) => ({ ok: true, value: file === "monster" ? [{ name: race, base: family }] : [] });
+      game.mod.content.boundRecords = async (file) => ({ ok: true, value: file === "monster" ? [
+        { index: 42, name: race, key: "test-race", owner: "test" },
+      ] : [] });
+      const bridge = createBridge(game.mod);
+      await bridge.prime();
+      const borg = createBorg({ resolvers: makeCoreResolvers(bridge.resolverInput()) });
+      borg.controller((await bridge.readWorld())!.view, makeFakeActions());
+      expect(borg.world.facts.scaryGuyOnLevel).toBe(scary);
+      await bridge.dispose();
+    });
   it.each([true, false])("resolves inherited and overridden symbols by bound index with truth=%s", async (truth) => {
     const game = fakeGame({ scenario: { monsters: [
       { grid: { x: 6, y: 5 }, raceIndex: 42, glyph: "!" },

@@ -80,6 +80,7 @@ import { borgHasDistanceAttack } from "./fight/attack.js";
  * to the faithful conservative behavior documented on the field.
  */
 export interface BorgResolvers {
+  raceBase?: (ridx: number) => string | undefined;
   /** Declared birth option from the current public frame; null/absent means unreadable. */
   birthRandarts?: () => boolean | null;
   loadoutDangerAnswer?: (ctx: BorgContext, change: BorgLoadoutChange) => BorgLoadoutDangerAnswer | null;

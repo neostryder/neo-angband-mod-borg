@@ -91,25 +91,34 @@ export async function kindCosts(api: Content): Promise<readonly number[]> {
   return records.map((record) => (typeof record["cost"] === "number" ? record["cost"] : 0));
 }
 
+interface MonsterIdentity {
+  readonly symbol?: string;
+  readonly base?: string;
+}
+
 /** Bound indexes survive refused mod records; symbols inherit from monster bases. */
-export async function monsterSymbols(api: Content): Promise<ReadonlyMap<number, string>> {
+export async function monsterIdentities(api: Content): Promise<ReadonlyMap<number, MonsterIdentity>> {
   const [races, bases, bound] = await Promise.all([
     valueOf(api.content.records("monster")), valueOf(api.content.records("monster_base")),
     valueOf(api.content.boundRecords("monster")),
   ]);
   const baseSymbols = new Map((bases ?? []).map((base) => [base["name"], base["glyph"]]));
-  const byName = new Map<string, string>();
+  const byName = new Map<string, MonsterIdentity>();
   for (const race of races ?? []) {
     const name = race["name"];
-    const symbol = race["glyph"] ?? baseSymbols.get(race["base"]);
-    if (typeof name === "string" && typeof symbol === "string" && !byName.has(name)) byName.set(name, symbol);
+    const base = race["base"];
+    const symbol = race["glyph"] ?? baseSymbols.get(base);
+    if (typeof name === "string" && !byName.has(name)) byName.set(name, {
+      ...(typeof symbol === "string" ? { symbol } : {}),
+      ...(typeof base === "string" ? { base } : {}),
+    });
   }
-  const symbols = new Map<number, string>();
+  const identities = new Map<number, MonsterIdentity>();
   for (const race of bound ?? []) {
-    const symbol = byName.get(race.name);
-    if (symbol !== undefined) symbols.set(race.index, symbol);
+    const identity = byName.get(race.name);
+    if (identity !== undefined) identities.set(race.index, identity);
   }
-  return symbols;
+  return identities;
 }
 
 export type ItemAnalyzer = (item: ItemView) => ItemAnalysis;
