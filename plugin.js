@@ -19205,6 +19205,7 @@ function createBridge(mod2) {
   let statics = null;
   let feed = null;
   let endSubscription = null;
+  let discardBirthMessages = mod2.meta.newCharacter;
   let input = null;
   let facts = NO_FACTS;
   let blows = [];
@@ -19247,7 +19248,13 @@ function createBridge(mod2) {
     async readWorld() {
       if (statics === null) return null;
       const world = await readWorld(mod2, { statics, races, activations, loadouts, truth, messages: feed ?? void 0 });
-      if (world !== null) facts = world.facts;
+      if (world !== null) {
+        facts = world.facts;
+        if (discardBirthMessages) {
+          discardBirthMessages = false;
+          feed?.drain();
+        }
+      }
       return world;
     },
     setInput(next) {

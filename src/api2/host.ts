@@ -51,6 +51,7 @@ export function createBridge(mod: ModApi2): Bridge {
   let statics: Statics | null = null;
   let feed: MessageFeed | null = null;
   let endSubscription: Api2Subscription | null = null;
+  let discardBirthMessages = mod.meta.newCharacter;
   let input: Api2InputState | null = null;
   let facts: WorldFacts = NO_FACTS;
   let blows: string[] = [];
@@ -99,7 +100,14 @@ export function createBridge(mod: ModApi2): Bridge {
     async readWorld() {
       if (statics === null) return null;
       const world = await readWorld(mod, { statics, races, activations, loadouts, truth, messages: feed ?? undefined });
-      if (world !== null) facts = world.facts;
+      if (world !== null) {
+        facts = world.facts;
+        // borg_reincarnate_end (ce04fdeee) drops messages left over from birth.
+        if (discardBirthMessages) {
+          discardBirthMessages = false;
+          feed?.drain();
+        }
+      }
       return world;
     },
 
