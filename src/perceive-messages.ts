@@ -496,6 +496,14 @@ export function borgReactMessages(
       world.self.temp.fast = false;
       continue;
     }
+    if (msg.startsWith("You start sprinting.")) {
+      world.self.temp.sprint = true;
+      continue;
+    }
+    if (msg.startsWith("You suddenly stop sprinting.")) {
+      world.self.temp.sprint = false;
+      continue;
+    }
     if (msg.startsWith("You feel righteous")) {
       world.self.temp.bless = true;
       continue;

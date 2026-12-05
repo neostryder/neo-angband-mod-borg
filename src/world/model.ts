@@ -84,6 +84,7 @@ export interface Temp {
   resPois: boolean;
   protFromEvil: boolean;
   fast: boolean;
+  sprint: boolean;
   bless: boolean;
   hero: boolean;
   berserk: boolean;
@@ -106,6 +107,7 @@ export function makeTemp(): Temp {
     resPois: false,
     protFromEvil: false,
     fast: false,
+    sprint: false,
     bless: false,
     hero: false,
     berserk: false,

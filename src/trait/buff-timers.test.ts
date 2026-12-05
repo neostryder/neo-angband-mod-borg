@@ -62,10 +62,11 @@ describe("borgCheatBuffTimers (borg-trait.c:3010-3037)", () => {
     expect(temp.protFromEvil).toBe(true);
   });
 
-  it("reads haste from either the haste or the sprint timer", () => {
+  it("records sprint separately from haste", () => {
     const temp = makeTemp();
     borgCheatBuffTimers(temp, status({ fast: 0, sprint: 5 }));
-    expect(temp.fast).toBe(true);
+    expect(temp.fast).toBe(false);
+    expect(temp.sprint).toBe(true);
   });
 
   it("reads the shield flag from either mystic shield or stoneskin", () => {

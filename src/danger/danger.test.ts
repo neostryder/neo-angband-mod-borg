@@ -181,6 +181,22 @@ describe("borgDangerSpell (borg-danger.c:556)", () => {
 });
 
 describe("borgDangerOneKill (borg-danger.c:2288)", () => {
+  it("counts haste in the known speed once and simulates it separately", () => {
+    const ctx = makeCtx(
+      { monsters: [{ grid: { x: 21, y: 12 }, speed: 130 }] },
+      { SPEED: 120 },
+    );
+    const globals = getDangerGlobals(ctx.world);
+    globals.resolveFacts = () => facts({ blows: [{ dice: 1, sides: 4, effect: MONBLOW.HURT }] });
+    const danger = () => borgDangerOneKill(ctx, 12, 20, 3, 1, true, true);
+    const before = danger();
+    ctx.world.self.temp.fast = true;
+    expect(danger()).toBe(before);
+    ctx.world.self.temp.fast = false;
+    globals.fakeFast = true;
+    expect(danger()).toBeLessThan(before);
+  });
+
   it("adjacent HURT 1d4 monster at normal speed -> 4", () => {
     const ctx = makeCtx(
       { monsters: [{ grid: { x: 21, y: 12 }, speed: 110 }] },

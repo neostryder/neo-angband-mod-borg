@@ -1333,7 +1333,6 @@ export function borgDangerOneKill(
   if (d < 1) d = 1;
   if (d > 20) return 0;
 
-  const temp = world.self.temp;
   const clevel = trait(world, BI.CLEVEL);
 
   let fakeSpeed = trait(world, BI.SPEED);
@@ -1342,7 +1341,8 @@ export function borgDangerOneKill(
   /* A very speedy borg will miscalculate danger of some monsters */
   if (trait(world, BI.SPEED) >= 135) fakeSpeed = g.fightingUnique ? 120 : 125;
 
-  if (temp.fast) fakeSpeed += 10;
+  /* borg_danger_one_kill (25122558f) adds only hypothetical haste because the known speed is net. */
+  if (g.fakeFast) fakeSpeed += 10;
   if (g.slowSpell) monsterSpeed -= 10;
 
   /* Assume monsters are a little fast when you are low level */

@@ -125,7 +125,7 @@ function auxResistP(ctx: BorgContext, fs: FightState): number {
 
 function auxSpeed(ctx: BorgContext, fs: FightState): number {
   const fa = failAllowed(ctx, fs, 7);
-  if (ctx.world.self.temp.fast) return 0;
+  if (ctx.world.self.temp.fast || ctx.world.self.temp.sprint) return 0;
   if (!borgSpellOkayFail(ctx, Spell.HASTE_SELF, fa)) return 0;
   const cost = borgGetSpellPower(ctx, Spell.HASTE_SELF);
   if (tooExpensive(ctx, cost)) return 0;

@@ -489,6 +489,7 @@ function makeTemp() {
     resPois: false,
     protFromEvil: false,
     fast: false,
+    sprint: false,
     bless: false,
     hero: false,
     berserk: false,
@@ -2057,6 +2058,7 @@ function createDangerGlobals() {
     trackGlyph: [],
     morgothPosition: false,
     asPosition: false,
+    fakeFast: false,
     slowSpell: false,
     sleepSpell: false,
     sleepSpellIi: false,
@@ -3244,12 +3246,11 @@ function borgDangerOneKill(ctx, y, x, c, i, average, fullDamage) {
   let d = Math.max(ax, ay);
   if (d < 1) d = 1;
   if (d > 20) return 0;
-  const temp = world.self.temp;
   const clevel = trait2(world, 35 /* CLEVEL */);
   let fakeSpeed = trait2(world, 44 /* SPEED */);
   let monsterSpeed = kill.speed;
   if (trait2(world, 44 /* SPEED */) >= 135) fakeSpeed = g.fightingUnique ? 120 : 125;
-  if (temp.fast) fakeSpeed += 10;
+  if (g.fakeFast) fakeSpeed += 10;
   if (g.slowSpell) monsterSpeed -= 10;
   if (trait2(world, 28 /* MAXHP */) < 20 && trait2(world, 105 /* CDEPTH */)) monsterSpeed += 3;
   let e = extractEnergy(fakeSpeed);
@@ -5908,7 +5909,7 @@ function borgPrepLeaveLevelSpells(ctx) {
   const temp = self.temp;
   if (self.goal.fleeing) return null;
   if (trait(w, 30 /* CURSP */) < Math.trunc(trait(w, 31 /* MAXSP */) * 6 / 10)) return null;
-  if (!temp.fast) {
+  if (!temp.fast && !temp.sprint) {
     const cmd = borgSpellFail(ctx, 48 /* HASTE_SELF */, 15);
     if (cmd) {
       self.noRestPrep = 5e3;
@@ -7356,7 +7357,8 @@ function on(turns) {
 function borgCheatBuffTimers(temp, s) {
   if (!borgHasBuffTimers(s)) return;
   if (!temp.protFromEvil && on(s.protEvil)) temp.protFromEvil = true;
-  if (!temp.fast && (on(s.fast) || on(s.sprint))) temp.fast = true;
+  if (!temp.fast && on(s.fast)) temp.fast = true;
+  if (!temp.sprint && on(s.sprint)) temp.sprint = true;
   temp.resAcid = on(s.resAcid);
   temp.resElec = on(s.resElec);
   temp.resFire = on(s.resFire);
@@ -14381,7 +14383,7 @@ function auxBless(ctx, fs, p1) {
 }
 function auxSpeed(ctx, fs, p1) {
   let fa = 25;
-  if (ctx.world.self.temp.fast) return 0;
+  if (ctx.world.self.temp.fast || ctx.world.self.temp.sprint) return 0;
   if (screwed(ctx)) return 0;
   fa = scaleFail(ctx, p1, 25);
   const speedSpell = borgSpellOkayFail(ctx, 48 /* HASTE_SELF */, fa);
@@ -14390,7 +14392,15 @@ function auxSpeed(ctx, fs, p1) {
   const haste = borgEquipsItem(ctx, "act_haste", true) || borgEquipsItem(ctx, "act_haste1", true) || borgEquipsItem(ctx, "act_haste2", true);
   if (!borgSlot(ctx, TV.POTION, SVAL.potion.speed) && !speedStaff && !speedRod && !speedSpell && !haste) return 0;
   const goodSpeed = speedRod || speedSpell || speedStaff || haste;
-  let p2 = withTemp(ctx, ["fast"], [true], () => borgDanger(ctx, ctx.world.self.c.y, ctx.world.self.c.x, 1, true, false));
+  const danger2 = getDangerGlobals(ctx.world);
+  const savedFast = danger2.fakeFast;
+  let p2;
+  danger2.fakeFast = true;
+  try {
+    p2 = borgDanger(ctx, ctx.world.self.c.y, ctx.world.self.c.x, 1, true, false);
+  } finally {
+    danger2.fakeFast = savedFast;
+  }
   if (ctx.world.facts.scaryGuyOnLevel) p2 = idiv(p2 * 3, 10);
   if (goodSpeed && fs.fightingUnique) p2 = idiv(p2 * 7, 10);
   if (fs.fightingSummoner && fs.fightingUnique) p2 = idiv(p2 * 7, 10);
@@ -15222,7 +15232,7 @@ function auxResistP(ctx, fs) {
 }
 function auxSpeed2(ctx, fs) {
   const fa = failAllowed(ctx, fs, 7);
-  if (ctx.world.self.temp.fast) return 0;
+  if (ctx.world.self.temp.fast || ctx.world.self.temp.sprint) return 0;
   if (!borgSpellOkayFail(ctx, 48 /* HASTE_SELF */, fa)) return 0;
   const cost = borgGetSpellPower(ctx, 48 /* HASTE_SELF */);
   if (tooExpensive(ctx, cost)) return 0;
@@ -17778,6 +17788,14 @@ function borgReactMessages(world, messages, visibleIds, names = /* @__PURE__ */ 
     }
     if (msg.startsWith("You feel yourself slow down.")) {
       world.self.temp.fast = false;
+      continue;
+    }
+    if (msg.startsWith("You start sprinting.")) {
+      world.self.temp.sprint = true;
+      continue;
+    }
+    if (msg.startsWith("You suddenly stop sprinting.")) {
+      world.self.temp.sprint = false;
       continue;
     }
     if (msg.startsWith("You feel righteous")) {

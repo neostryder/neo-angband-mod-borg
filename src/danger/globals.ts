@@ -54,6 +54,8 @@ export interface DangerGlobals {
   asPosition: boolean;
 
   /* Simulation flags set while the fight/defend code weighs a maneuver. */
+  /** borg.fake.fast: assume a new haste effect for this danger estimate. */
+  fakeFast: boolean;
   /** borg_slow_spell: assume the monster is slowed. */
   slowSpell: boolean;
   /** borg_sleep_spell: assume a sleep-1/3 effect is available. */
@@ -102,6 +104,7 @@ export function createDangerGlobals(): DangerGlobals {
     trackGlyph: [],
     morgothPosition: false,
     asPosition: false,
+    fakeFast: false,
     slowSpell: false,
     sleepSpell: false,
     sleepSpellIi: false,

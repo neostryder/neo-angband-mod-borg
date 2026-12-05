@@ -455,6 +455,16 @@ describe("blocked-step and mis-alter messages (borg-messages.c:841-915)", () => 
 });
 
 describe("buff on/off messages (borg-messages.c:772-1025)", () => {
+  it("keeps sprint active when haste ends", () => {
+    const world = new BorgWorld();
+    const noOne = new Set<number>();
+    borgReactMessages(world, ["You start sprinting.", "You feel yourself slow down."], noOne);
+    expect(world.self.temp.fast).toBe(false);
+    expect(world.self.temp.sprint).toBe(true);
+    borgReactMessages(world, ["You suddenly stop sprinting."], noOne);
+    expect(world.self.temp.sprint).toBe(false);
+  });
+
   it("believes a buff active from its on-message, and gone from its own off-message", () => {
     const world = new BorgWorld();
     const noOne = new Set<number>();

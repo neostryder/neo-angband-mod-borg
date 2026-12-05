@@ -185,7 +185,7 @@ function auxBless(ctx: BorgContext, fs: FightState, p1: number): number {
 /* ---- speed (defend.c:242) ---- */
 function auxSpeed(ctx: BorgContext, fs: FightState, p1: number): number {
   let fa = 25;
-  if (ctx.world.self.temp.fast) return 0;
+  if (ctx.world.self.temp.fast || ctx.world.self.temp.sprint) return 0;
   if (screwed(ctx)) return 0;
   fa = scaleFail(ctx, p1, 25);
 
@@ -196,7 +196,15 @@ function auxSpeed(ctx: BorgContext, fs: FightState, p1: number): number {
   if (!borgSlot(ctx, TV.POTION, SVAL.potion.speed!) && !speedStaff && !speedRod && !speedSpell && !haste) return 0;
   const goodSpeed = speedRod || speedSpell || speedStaff || haste;
 
-  let p2 = withTemp(ctx, ["fast"], [true], () => borgDanger(ctx, ctx.world.self.c.y, ctx.world.self.c.x, 1, true, false));
+  const danger = getDangerGlobals(ctx.world);
+  const savedFast = danger.fakeFast;
+  let p2: number;
+  danger.fakeFast = true;
+  try {
+    p2 = borgDanger(ctx, ctx.world.self.c.y, ctx.world.self.c.x, 1, true, false);
+  } finally {
+    danger.fakeFast = savedFast;
+  }
   if (ctx.world.facts.scaryGuyOnLevel) p2 = idiv(p2 * 3, 10);
   if (goodSpeed && fs.fightingUnique) p2 = idiv(p2 * 7, 10);
   if (fs.fightingSummoner && fs.fightingUnique) p2 = idiv(p2 * 7, 10);
