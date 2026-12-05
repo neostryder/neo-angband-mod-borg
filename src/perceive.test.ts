@@ -51,6 +51,34 @@ function makeCtx(scenario: Parameters<typeof makeScenarioView>[0]): {
 }
 
 describe("previous HP wiring", () => {
+  it("spreads regional fear to adjacent rows even far across the map", () => {
+    const borg = createBorg({ resolvers: { spellMessages: [{
+      index: 2, levels: [{ message: "", blindMessage: "Something casts a spell.", missMessage: "" }],
+    }] } });
+    const act = makeFakeActions();
+    const view = (hp: number, messages: string[] = []) => makeScenarioView({
+      width: 120, player: { grid: { x: 88, y: 22 }, depth: 3, hp, maxHp: 100 }, messages,
+    });
+    borg.controller(view(100), act);
+    borg.controller(view(70, ["Something casts a spell."]), act);
+    const fear = getFearCaches(borg.world).region2d;
+    expect(fear[3]![8]).toBe(30);
+    expect(fear[5]![8]).toBe(0);
+  });
+
+  it("clears adjacent regional fear when an unseen attacker appears", () => {
+    const world = new BorgWorld();
+    const memo = makePerceiveMemo();
+    const base = { width: 120, player: { grid: { x: 88, y: 22 }, depth: 3 } };
+    perceive(world, makeScenarioView(base), memo);
+    world.clock = world.self.temp.needSeeInvis = 101;
+    const fear = getFearCaches(world).region2d;
+    fear[3]![8] = fear[5]![8] = 30;
+    perceive(world, makeScenarioView({ ...base, monsters: [{ id: 7, grid: { x: 90, y: 22 } }] }), memo);
+    expect(fear[3]![8]).toBe(0);
+    expect(fear[5]![8]).toBe(30);
+  });
+
   it("saves HP after unseen spell messages and refreshes it for each update", () => {
     const { world, controller } = createBorg({ resolvers: { spellMessages: [{
       index: 2, levels: [{ message: "", blindMessage: "Something casts a spell.", missMessage: "" }],
@@ -544,6 +572,18 @@ describe("borg_near_monster_type facts", () => {
       borgNearMonsterType(ctx, 20);
       expect(world.facts.scaryGuyOnLevel).toBe(true);
     });
+  });
+
+  it("counts the whole breeder population before judging the first breeder", () => {
+    const { ctx, world } = makeCtx({
+      player: { grid: { x: 5, y: 5 }, level: 2, depth: 1 },
+      monsters: [
+        { id: 4, grid: { x: 7, y: 5 }, race: "giant white mouse", raceFlags: ["MULTIPLY"] },
+        { id: 5, grid: { x: 8, y: 5 }, race: "black worm mass", raceFlags: ["MULTIPLY"] },
+      ],
+    });
+    borgNearMonsterType(ctx, 20);
+    expect(world.facts.scaryGuyOnLevel).toBe(true);
   });
 
   it("marks a summoner and records its index when close", () => {

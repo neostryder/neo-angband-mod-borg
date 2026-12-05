@@ -2154,7 +2154,7 @@ function borgFearRegional(world, fear, y, x, k, seenGuy) {
   const x0 = Math.trunc(x / 11);
   const y1 = y0 > 0 ? y0 - 1 : 0;
   const x1 = x0 > 0 ? x0 - 1 : 0;
-  const y2 = x0 < 5 ? x0 + 1 : 5;
+  const y2 = y0 < 5 ? y0 + 1 : 5;
   const x2 = x0 < 17 ? x0 + 1 : 17;
   const addReg = (ry, rx, val) => {
     const row = fear.region2d[ry];
@@ -6503,8 +6503,14 @@ function borgFlowKill(ctx, flow, viewable, nearness) {
     }
   }
   syncStairsFromMap(ctx, flow);
-  const bStair = nearestUpStair(ctx, flow);
-  const bJ = bStair === -1 ? -1 : distance2(w.self.c.x, w.self.c.y, flow.less.x[bStair], flow.less.y[bStair]);
+  let bStair = -1;
+  let bJ = Infinity;
+  for (let i = 0; i < flow.less.num; i++) {
+    const j = distance2(w.self.c.x, w.self.c.y, flow.less.x[i], flow.less.y[i]);
+    if (j > bJ) continue;
+    bStair = i;
+    bJ = j;
+  }
   for (const [ki, kill] of w.kills.entries()) {
     const x9 = kill.pos.x;
     const y9 = kill.pos.y;
@@ -16320,6 +16326,11 @@ function borgNearMonsterType(ctx, dist4) {
   const px = w.self.c.x;
   const py = w.self.c.y;
   let breederCount = 0;
+  if (clevel <= 20) {
+    for (const [, kill] of w.kills.entries()) {
+      if (kill.isMultiplier) breederCount += 1;
+    }
+  }
   let morgoth = false;
   for (const [i, kill] of w.kills.entries()) {
     const info = byId.get(kill.mIdx);
@@ -16327,7 +16338,6 @@ function borgNearMonsterType(ctx, dist4) {
     const name = info.race;
     const rflags = info.raceFlags;
     const has2 = (f) => rflags.includes(f);
-    if (has2("MULTIPLY")) breederCount += 1;
     if (clevel <= 5 && name.includes("Squint")) w.facts.scaryGuyOnLevel = true;
     if (clevel <= 6 && (cls === CLASS_MAGE || cls === CLASS_PRIEST) && name.includes("Squint"))
       w.facts.scaryGuyOnLevel = true;
@@ -18112,7 +18122,7 @@ function clearLocalRegionFear(world) {
   const x0 = Math.trunc(world.self.c.x / 11);
   const y1 = y0 > 0 ? y0 - 1 : 0;
   const x1 = x0 > 0 ? x0 - 1 : 0;
-  const y2 = x0 < 5 ? x0 + 1 : 5;
+  const y2 = y0 < 5 ? y0 + 1 : 5;
   const x2 = x0 < 17 ? x0 + 1 : 17;
   const zero = (ry, rx) => {
     const row = region[ry];
