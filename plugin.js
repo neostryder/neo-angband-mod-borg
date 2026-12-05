@@ -19154,6 +19154,7 @@ function createBridge(mod2) {
   const loadouts = new LoadoutBook();
   let statics = null;
   let feed = null;
+  let endSubscription = null;
   let input = null;
   let facts = NO_FACTS;
   let blows = [];
@@ -19172,7 +19173,7 @@ function createBridge(mod2) {
   };
   return {
     hasTruth: truth !== null,
-    async prime() {
+    async prime(onRunEnd) {
       const engine = mod2.engine;
       if (engine === void 0) throw new Error("the game gave the Borg no engine, so it cannot bind the engine's constants");
       bindCore(engine.core);
@@ -19185,6 +19186,10 @@ function createBridge(mod2) {
       frame = await frameRecords(mod2);
       identities = await monsterIdentities(mod2);
       feed = await watchMessages(mod2);
+      if (onRunEnd) {
+        const result = await mod2.events.on("run-end", onRunEnd);
+        if (result.ok) endSubscription = result.value;
+      }
     },
     async readWorld() {
       if (statics === null) return null;
@@ -19218,8 +19223,11 @@ function createBridge(mod2) {
       };
     },
     async dispose() {
-      await feed?.stop().catch(unit);
+      const stop = feed?.stop().catch(unit);
       feed = null;
+      const off = endSubscription === null ? void 0 : mod2.events.off(endSubscription).catch(unit);
+      endSubscription = null;
+      await Promise.all([stop, off]);
     }
   };
 }
@@ -19444,7 +19452,19 @@ async function begin(mod2) {
   void bridge?.dispose();
   const made = createBridge(mod2);
   bridge = made;
-  await made.prime();
+  let rollingOn = false;
+  await made.prime(async ({ report }) => {
+    if (report?.outcome !== "death" || rollingOn || made !== bridge || !mod2.manage?.saves) return;
+    rollingOn = true;
+    try {
+      const input = await mod2.view.input();
+      if (made !== bridge || !input.ok || input.value.driver.kind !== "controller" || input.value.driver.owner !== mod2.meta.id) return;
+      const result = await mod2.manage.saves.create({ resumeAutoplayer: true });
+      if (!result.ok) mod2.meta.log(`the Borg could not start the next character: ${result.message}`);
+    } catch (error) {
+      mod2.meta.log(`the Borg could not start the next character: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  });
   const cfg = cfgFromFlags(mod2.meta.flags);
   setBuffTimerSafetyNet(mod2.meta.flags["bugfix.borgFixes"] ?? true);
   const borg = createBorg({ resolvers: makeCoreResolvers(made.resolverInput()), cfg });
@@ -19471,7 +19491,24 @@ async function begin(mod2) {
   return { bridge: made, tick: createTick(made, { controller: borg.controller, rewind: borg.rewind, forget }) };
 }
 var definition = {
-  api: ">=2.3.0 <3.0.0",
+  api: ">=2.6.0 <3.0.0",
+  onDeath: "end",
+  birth(mod2) {
+    if (!mod2.meta.controllerArmed) return void 0;
+    return {
+      show(session) {
+        const { races, classes, namePinned } = session.catalogue();
+        if (races.length === 0 || classes.length === 0) return false;
+        if (!namePinned && !session.randomName().ok) return false;
+        let seed = 0;
+        for (const char of session.draft().name) seed = Math.imul(seed, 31) + char.charCodeAt(0);
+        const rng = makeBorgRng(seed >>> 0);
+        const race = races[rng.randint0(races.length)];
+        const cls = classes[rng.randint0(classes.length)];
+        return session.chooseRace(race.name).ok && session.chooseClass(cls.name).ok && session.usePointBuy().ok && session.accept().ok;
+      }
+    };
+  },
   async start(mod2) {
     running = begin(mod2).catch((error) => {
       mod2.meta.log(`the Borg could not start: ${error instanceof Error ? error.message : String(error)}`);

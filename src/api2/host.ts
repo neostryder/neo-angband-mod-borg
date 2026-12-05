@@ -10,7 +10,7 @@
  */
 
 import type * as Core from "@rpgm-tools/neo-angband-core";
-import type { Api2InputState, ModApi2 } from "@rpgm-tools/neo-angband-mod-sdk";
+import type { Api2InputState, Api2RunEndEvent, Api2Subscription, ModApi2 } from "@rpgm-tools/neo-angband-mod-sdk";
 import { bindCore, coreIsBound } from "../core-api.js";
 import type { CoreObjectLookup, CoreResolverInput } from "../resolvers.js";
 import { ActivationBook, LoadoutBook, RaceBook } from "./caches.js";
@@ -21,7 +21,7 @@ import { readWorld, simulationView, type Statics, type World, type WorldFacts } 
 
 export interface Bridge {
   /** Bind the engine and read every table the decision code takes once. Throws when the game gives the mod no engine. */
-  prime(): Promise<void>;
+  prime(onRunEnd?: (event: Api2RunEndEvent) => Promise<void>): Promise<void>;
   /** Read the game now: the view the decision code runs over and the facts the resolvers answer from. Null when the game has no character to show. */
   readWorld(): Promise<World | null>;
   /** Record the input wait the controller was called at. */
@@ -50,6 +50,7 @@ export function createBridge(mod: ModApi2): Bridge {
   const loadouts = new LoadoutBook();
   let statics: Statics | null = null;
   let feed: MessageFeed | null = null;
+  let endSubscription: Api2Subscription | null = null;
   let input: Api2InputState | null = null;
   let facts: WorldFacts = NO_FACTS;
   let blows: string[] = [];
@@ -72,7 +73,7 @@ export function createBridge(mod: ModApi2): Bridge {
   return {
     hasTruth: truth !== null,
 
-    async prime() {
+    async prime(onRunEnd) {
       const engine = mod.engine;
       if (engine === undefined) throw new Error("the game gave the Borg no engine, so it cannot bind the engine's constants");
       bindCore(engine.core as typeof Core);
@@ -85,6 +86,10 @@ export function createBridge(mod: ModApi2): Bridge {
       frame = await frameRecords(mod);
       identities = await monsterIdentities(mod);
       feed = await watchMessages(mod);
+      if (onRunEnd) {
+        const result = await mod.events.on("run-end", onRunEnd);
+        if (result.ok) endSubscription = result.value;
+      }
     },
 
     async readWorld() {
@@ -122,8 +127,11 @@ export function createBridge(mod: ModApi2): Bridge {
     },
 
     async dispose() {
-      await feed?.stop().catch(unit);
+      const stop = feed?.stop().catch(unit);
       feed = null;
+      const off = endSubscription === null ? undefined : mod.events.off(endSubscription).catch(unit);
+      endSubscription = null;
+      await Promise.all([stop, off]);
     },
   };
 }

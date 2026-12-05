@@ -40,6 +40,7 @@ describe("manifest capabilities", () => {
     expect(capabilities()).toContain("state:turn.read");
     expect(capabilities()).not.toContain("state:map-actual.read");
     expect(capabilities()).toContain("event:message");
+    for (const grant of ["event:run-end", "ui:birth.replace", "saves:manage"]) expect(capabilities()).toContain(grant);
   });
 
   it("holds the title seams the New Borg character row needs", () => {
