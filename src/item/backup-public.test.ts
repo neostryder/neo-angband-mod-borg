@@ -100,15 +100,15 @@ it("lets Core split a nonartifact stack and own overflow without emitting a drop
   // Optional floor-conservation visibility is retained as a diagnostic artifact, not a CI claim.
 
 });
-it.each([false,true])("preserves generic ring placement with both-full=%s",both=>{
+it.each([false,true])("wears an emergency ring in the evaluated left slot with both-full=%s",both=>{
   const f=fixture(),first=f.add({artifact:"'Nenya'"});expect(f.dispatch(first)).toBe(f.z.moveEnergy);expect(f.state.actor.player.equipment[2]).toBe(first);
   let second:number|undefined;if(both){second=f.add({artifact:"'Vilya'"});expect(f.dispatch(second)).toBe(f.z.moveEnergy);expect(f.state.actor.player.equipment[3]).toBe(second);}
   const ring=f.add({artifact:"'Narya'"}),ctx=f.context(),seen:number[]=[];expect(getDerived(ctx.world).armourSwap.handle).toBe(ring);
   const cmd=borgBackupSwap(ctx,50,{randarts:false,backupEval:(_item,slot)=>{seen.push(slot);return safe(20);}});
-  expect(seen).toEqual([3]);expect(cmd).toEqual({code:"wield",args:{handle:ring}}); // Original C models LEFT, emits the ordinary command.
+  expect(seen).toEqual([3]);expect(cmd).toEqual({code:"wield",args:{handle:ring,slot:3}});
   expect(f.game.registry.get("wield")!(f.state,cmd!)).toBe(f.z.moveEnergy);
-  expect(f.state.actor.player.equipment[both?2:3]).toBe(ring);if(both)expect(f.state.actor.player.equipment[3]).toBe(second);
-  // Pinned C item.h134–135 + messages-react149–156 likewise emit equipment 'c'/2 when both rings are full.
+  expect(f.state.actor.player.equipment[3]).toBe(ring);expect(f.state.actor.player.equipment[2]).toBe(first);
+  if(both)expect(f.gear.pack).toContain(second);
 });
 it("returns post-Notice critical traits from the actual known hypothetical gear and leaves live state untouched",()=>{
   const f=fixture(),armour=f.add({artifact:"'Dal-i-thalion'"}),ctx=f.context();

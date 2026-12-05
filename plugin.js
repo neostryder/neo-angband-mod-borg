@@ -5353,7 +5353,8 @@ function borgBackupSwap(ctx, p, d) {
   const avoidance4 = getDangerGlobals(ctx.world).avoidance;
   const ceiling = getFightState(ctx.world).fightingUnique ? Math.trunc(avoidance4 * 2 / 3) : Math.trunc(avoidance4 / 2);
   if (!chosen || p <= score || score > ceiling) return null;
-  return ctx.act.wear(chosen.handle);
+  const wear = ctx.act.wear(chosen.handle);
+  return chosen.tval === TV.RING ? { ...wear, args: { ...wear.args, slot: LEFT_RING } } : wear;
 }
 
 // src/flow/flow.ts
