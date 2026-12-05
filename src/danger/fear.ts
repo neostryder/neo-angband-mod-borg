@@ -177,10 +177,10 @@ export function borgFearRegional(
   const y0 = Math.trunc(y / 11);
   const x0 = Math.trunc(x / 11);
 
-  /* Nearby regions (verbatim; y2 uses x0 as upstream does) */
+  /* borg_fear_regional (446e6b26c): row bounds follow the player row. */
   const y1 = y0 > 0 ? y0 - 1 : 0;
   const x1 = x0 > 0 ? x0 - 1 : 0;
-  const y2 = x0 < 5 ? x0 + 1 : 5;
+  const y2 = y0 < 5 ? y0 + 1 : 5;
   const x2 = x0 < 17 ? x0 + 1 : 17;
 
   /* Add `val` to borg_fear_region[ry][rx]. */

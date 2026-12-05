@@ -41,7 +41,7 @@ import {
   borgFlowSpread,
   type FlowState,
 } from "./flow.js";
-import { borgFlowFarFromStairs, nearestUpStair } from "./flow-misc.js";
+import { borgFlowFarFromStairs } from "./flow-misc.js";
 import { syncStairsFromMap } from "./flow-stairs.js";
 
 /**
@@ -89,11 +89,15 @@ export function borgFlowKill(
   }
 
   syncStairsFromMap(ctx, flow);
-  const bStair = nearestUpStair(ctx, flow);
-  const bJ =
-    bStair === -1
-      ? -1
-      : distance(w.self.c.x, w.self.c.y, flow.less.x[bStair]!, flow.less.y[bStair]!);
+  // borg_flow_kill (446e6b26c) keeps the closest up stair as the pursuit leash.
+  let bStair = -1;
+  let bJ = Infinity;
+  for (let i = 0; i < flow.less.num; i++) {
+    const j = distance(w.self.c.x, w.self.c.y, flow.less.x[i]!, flow.less.y[i]!);
+    if (j > bJ) continue;
+    bStair = i;
+    bJ = j;
+  }
 
   for (const [ki, kill] of w.kills.entries()) {
     const x9 = kill.pos.x;

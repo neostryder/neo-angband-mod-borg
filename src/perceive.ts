@@ -460,10 +460,7 @@ function ingestMonsters(
 }
 
 /**
- * Zero the nine fear regions around the Borg (borg-flow-kill.c:820). The clamp
- * expressions are upstream's, quirk included: y2 is computed from x0 there, and
- * borgFearRegional writes the same nine cells the same way, so clearing them by
- * a different rule would leave fear the Borg cannot see behind.
+ * borg_new_kill (446e6b26c) uses the same adjacent rows as borg_fear_regional.
  */
 function clearLocalRegionFear(world: BorgWorld): void {
   const region = getFearCaches(world).region2d;
@@ -471,7 +468,7 @@ function clearLocalRegionFear(world: BorgWorld): void {
   const x0 = Math.trunc(world.self.c.x / 11);
   const y1 = y0 > 0 ? y0 - 1 : 0;
   const x1 = x0 > 0 ? x0 - 1 : 0;
-  const y2 = x0 < 5 ? x0 + 1 : 5;
+  const y2 = y0 < 5 ? y0 + 1 : 5;
   const x2 = x0 < 17 ? x0 + 1 : 17;
   const zero = (ry: number, rx: number): void => {
     const row = region[ry];

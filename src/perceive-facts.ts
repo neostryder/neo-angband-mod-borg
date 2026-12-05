@@ -100,7 +100,13 @@ export function borgNearMonsterType(ctx: BorgContext, dist: number): void {
   const px = w.self.c.x;
   const py = w.self.c.y;
 
+  // borg_near_monster_type (446e6b26c) judges a swarm using the full count.
   let breederCount = 0;
+  if (clevel <= 20) {
+    for (const [, kill] of w.kills.entries()) {
+      if (kill.isMultiplier) breederCount += 1;
+    }
+  }
   let morgoth = false;
 
   for (const [i, kill] of w.kills.entries()) {
@@ -109,9 +115,6 @@ export function borgNearMonsterType(ctx: BorgContext, dist: number): void {
     const name = info.race;
     const rflags = info.raceFlags;
     const has = (f: string): boolean => rflags.includes(f);
-
-    /* Count breeders (borg-flow-kill.c:2716). */
-    if (has("MULTIPLY")) breederCount += 1;
 
     /*** Scary Guys (before the distance filter) ***/
     /* borg_near_monster_type (borg-flow-kill.c:2727-2752) uses case-sensitive
