@@ -385,7 +385,8 @@ function ingestMonsters(
     const fellAsleep = !isNew && k.awake && m.asleep;
     k.mIdx = m.id;
     k.rIdx = m.raceIndex;
-    k.isMorgoth = m.race.toLowerCase().startsWith("morgoth");
+    // borg_update_kill_new (9091d71c2) reserves the boss tactics for Morgoth himself.
+    k.isMorgoth = m.race === "Morgoth, Lord of Darkness";
     k.known = true;
     k.ox = k.pos.x;
     k.oy = k.pos.y;

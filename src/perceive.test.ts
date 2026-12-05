@@ -574,6 +574,37 @@ describe("borg_near_monster_type facts", () => {
     });
   });
 
+  it.each([["kobold", true], ["kobold archer", false], ["jackal", false], ["Grip, Farmer Maggot's Dog", true], ["Grip impersonator", false]] as const)(
+    "uses exact early-threat identity for %s", (race, scary) => {
+      const { ctx, world } = makeCtx({
+        player: { grid: { x: 5, y: 5 }, level: 5, depth: 1 },
+        monsters: [{ id: 4, grid: { x: 7, y: 5 }, race }],
+      });
+      borgNearMonsterType(ctx, 20);
+      expect(world.facts.scaryGuyOnLevel).toBe(scary);
+    });
+
+  it.each([["Chaos lurker", false, false], ["air beast", false, false], ["air beast", true, true]] as const)(
+    "judges chaos from the known breath of %s (known=%s)", (race, known, scary) => {
+      const { ctx, world } = makeCtx({
+        player: { grid: { x: 5, y: 5 }, level: 50, depth: 50 },
+        monsters: [{ id: 4, grid: { x: 7, y: 5 }, race, spellFlags: ["BR_CHAO"],
+          knownSpellFlags: known ? ["BR_CHAO"] : [] }],
+      });
+      borgNearMonsterType(ctx, 20);
+      expect(world.facts.scaryGuyOnLevel).toBe(scary);
+    });
+
+  it("does not record lookalikes as Morgoth", () => {
+    const { ctx, world } = makeCtx({
+      player: { grid: { x: 5, y: 5 }, level: 50, depth: 95 },
+      monsters: [{ id: 4, grid: { x: 7, y: 5 }, race: "Morgoth pretender", raceFlags: ["UNIQUE"] }],
+    });
+    borgNearMonsterType(ctx, 20);
+    expect(world.kills.at(1).isMorgoth).toBe(false);
+    expect(world.facts.morgothOnLevel).toBe(false);
+  });
+
   it("counts the whole breeder population before judging the first breeder", () => {
     const { ctx, world } = makeCtx({
       player: { grid: { x: 5, y: 5 }, level: 2, depth: 1 },
