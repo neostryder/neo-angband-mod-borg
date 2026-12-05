@@ -15855,6 +15855,20 @@ function borgCaution(ctx, flow) {
   }
   const backOff = borgBackAway(ctx, flow, posDanger, nasty, surrounded);
   if (backOff) return backOff;
+  const { resolvers } = getThinkSession(ctx.world);
+  const itemDeps = { activateItem: (act) => resolvers.activateHandle?.(ctx, act) ?? null };
+  if (trait3(ctx, 114 /* ISCONFUSED */)) {
+    if (trait3(ctx, 28 /* MAXHP */) - trait3(ctx, 27 /* CURHP */) >= 300) {
+      const heal = borgQuaffPotion(ctx, SVAL.potion.healing) ?? borgQuaffPotion(ctx, SVAL.potion.star_healing) ?? borgQuaffPotion(ctx, SVAL.potion.life);
+      if (heal) return heal;
+    }
+    const cure = borgEat(ctx, TV.MUSHROOM, SVAL.mush.cure_mind) ?? borgQuaffPotion(ctx, SVAL.potion.cure_serious) ?? borgQuaffCrit(ctx, false) ?? borgQuaffPotion(ctx, SVAL.potion.healing) ?? borgActivateItem(ctx, "act_cure_confusion", itemDeps) ?? borgUseStaffFail(ctx, SVAL.staff.healing);
+    if (cure) return cure;
+  }
+  if (trait3(ctx, 113 /* ISAFRAID */) && !trait3(ctx, 186 /* CRSFEAR */) && (ctx.rng.randint0(100) < 70 || trait3(ctx, 25 /* CLASS */) === CLASS_WARRIOR && trait3(ctx, 155 /* AMISSILES */) <= 0)) {
+    const cure = borgEat(ctx, TV.MUSHROOM, SVAL.mush.cure_mind) ?? borgQuaffPotion(ctx, SVAL.potion.boldness) ?? borgQuaffPotion(ctx, SVAL.potion.heroism) ?? borgQuaffPotion(ctx, SVAL.potion.berserk) ?? borgSpellFail(ctx, 119 /* BERSERK_STRENGTH */, 25) ?? borgSpellFail(ctx, 62 /* HEROISM */, 25) ?? borgActivateItem(ctx, "act_cure_paranoia", itemDeps) ?? borgActivateItem(ctx, "act_hero", itemDeps) ?? borgActivateItem(ctx, "act_shero", itemDeps) ?? borgActivateItem(ctx, "act_cure_mind", itemDeps) ?? borgActivateItem(ctx, "act_rage_bless_resist", itemDeps) ?? borgActivateItem(ctx, "act_rem_fear_pois", itemDeps) ?? borgSpellFail(ctx, 82 /* HOLY_WORD */, 25);
+    if (cure) return cure;
+  }
   if (trait3(ctx, 27 /* CURHP */) < idiv(trait3(ctx, 28 /* MAXHP */), 10) || posDanger > trait3(ctx, 27 /* CURHP */) && trait3(ctx, 211 /* ATELEPORT */) + trait3(ctx, 212 /* AESCAPE */) <= 2 && trait3(ctx, 27 /* CURHP */) < idiv(trait3(ctx, 28 /* MAXHP */), 4) || trait3(ctx, 215 /* AEZHEAL */) > 5 && trait3(ctx, 27 /* CURHP */) < idiv(trait3(ctx, 28 /* MAXHP */), 4) || trait3(ctx, 28 /* MAXHP */) - trait3(ctx, 27 /* CURHP */) >= 600 && fs.fightingUnique && trait3(ctx, 105 /* CDEPTH */) >= 85) {
     const c = borgQuaffPotion(ctx, SVAL.potion.star_healing) ?? borgQuaffPotion(ctx, SVAL.potion.healing) ?? borgQuaffPotion(ctx, SVAL.potion.life);
     if (c) return c;

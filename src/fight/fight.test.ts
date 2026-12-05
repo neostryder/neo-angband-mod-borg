@@ -251,6 +251,45 @@ describe("borgCaution (caution.c:799)", () => {
     expect(borgCaution(ctx, makeFlowState())).toEqual({ code: "use-staff", args: { handle: 2 } });
   });
 
+  it("cures confusion before recalling while fleeing", () => {
+    const ctx = emergency(0, { CURHP: 80, ISBLIND: 0, ISCONFUSED: 1 }, [
+      item({ tval: TV.POTION, sval: SVAL.potion.cure_serious! }),
+    ]);
+    getThinkSession(ctx.world).resolvers.activateHandle = (_ctx, activation) => activation === "act_recall" ? 77 : null;
+    expect(borgCaution(ctx, makeFlowState())).toEqual({ code: "quaff", args: { handle: 1 } });
+  });
+
+  it("prefers a Healing potion for late confusion at 300 missing HP", () => {
+    const ctx = emergency(0, { CURHP: 200, MAXHP: 500, ISBLIND: 0, ISCONFUSED: 1 }, [
+      item({ tval: TV.MUSHROOM, sval: SVAL.mush.cure_mind! }),
+      item({ handle: 2, tval: TV.POTION, sval: SVAL.potion.healing! }),
+      item({ handle: 3, tval: TV.POTION, sval: SVAL.potion.star_healing! }),
+    ]);
+    expect(borgCaution(ctx, makeFlowState())).toEqual({ code: "quaff", args: { handle: 2 } });
+  });
+
+  it("uses a known cure-confusion activation while fleeing", () => {
+    const ctx = emergency(0, { CURHP: 80, ISBLIND: 0, ISCONFUSED: 1 });
+    getThinkSession(ctx.world).resolvers.activateHandle = (_ctx, activation) => activation === "act_cure_confusion" ? 77 : null;
+    expect(borgCaution(ctx, makeFlowState())).toEqual({ code: "activate", args: { handle: 77 } });
+  });
+
+  it.each([
+    { cls: "Mage", draw: 69, ammo: 1, curse: 0, cures: true },
+    { cls: "Mage", draw: 70, ammo: 1, curse: 0, cures: false },
+    { cls: "Warrior", draw: 70, ammo: 0, curse: 0, cures: true },
+    { cls: "Warrior", draw: 70, ammo: 1, curse: 0, cures: false },
+    { cls: "Warrior", draw: 0, ammo: 0, curse: 1, cures: false },
+  ])("checks late fear with $cls, draw $draw, ammo $ammo, and fear curse $curse",
+    ({ cls, draw, ammo, curse, cures }) => {
+      const ctx = emergency(0, {
+        CURHP: 80, ISBLIND: 0, ISAFRAID: 1, CLASS: classIndexFromName(cls), AMISSILES: ammo, CRSFEAR: curse,
+      }, [item({ tval: TV.POTION, sval: SVAL.potion.boldness! })]);
+      ctx.rng.randint0 = () => draw;
+      expect(borgCaution(ctx, makeFlowState())).toEqual(cures ? { code: "quaff", args: { handle: 1 } } : null);
+    },
+  );
+
   it("spends reserve healing at critically low HP even without local danger", () => {
     const ctx = emergency(0, { CURHP: 9 }, [item({ tval: TV.POTION, sval: SVAL.potion.star_healing! })]);
     expect(borgCaution(ctx, makeFlowState())).toEqual({ code: "quaff", args: { handle: 1 } });
