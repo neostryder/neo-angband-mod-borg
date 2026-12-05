@@ -9,7 +9,7 @@
 
 import { describe, expect, it } from "vitest";
 import * as Core from "@rpgm-tools/neo-angband-core";
-import type { JsonRecord, KnownItem, LoadoutChange, LoadoutSimulation } from "@rpgm-tools/neo-angband-mod-sdk";
+import type { Api2RunEndEvent, JsonRecord, KnownItem, LoadoutChange, LoadoutSimulation } from "@rpgm-tools/neo-angband-mod-sdk";
 import { fakeGame, knownWorld, type FakeGame } from "../harness-api2.js";
 import type { Scenario } from "../harness.js";
 import { createBorg } from "../controller.js";
@@ -167,6 +167,19 @@ describe("the bridge", () => {
     const world = (await bridge.readWorld())!;
     expect(world.view.messages?.()).toEqual(["It bites you.", "You feel better."]);
     expect(world.view.messages?.()).toEqual([]);
+  });
+
+  it("discards pending reactions when a character dies", async () => {
+    const game = fakeGame({ scenario: SCENARIO, engine: { core: Core } });
+    const bridge = createBridge(game.mod);
+    await bridge.prime(async () => {});
+    const message = game.listeners.get("message") as unknown as (event: { text: string }) => void;
+    const end = game.listeners.get("run-end") as unknown as (event: Api2RunEndEvent) => Promise<void>;
+    message({ text: "It bites you." });
+    await end({ report: { outcome: "death" }, key: null } as Api2RunEndEvent);
+    message({ text: "You feel better." });
+    expect((await bridge.readWorld())!.view.messages?.()).toEqual(["You feel better."]);
+    await bridge.dispose();
   });
 
   it("stops listening on dispose", async () => {

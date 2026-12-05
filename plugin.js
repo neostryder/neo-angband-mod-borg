@@ -19237,7 +19237,10 @@ function createBridge(mod2) {
       identities = await monsterIdentities(mod2);
       feed = await watchMessages(mod2);
       if (onRunEnd) {
-        const result = await mod2.events.on("run-end", onRunEnd);
+        const result = await mod2.events.on("run-end", (event) => {
+          if (event.report?.outcome === "death") feed?.drain();
+          return onRunEnd(event);
+        });
         if (result.ok) endSubscription = result.value;
       }
     },
