@@ -7862,10 +7862,7 @@ function borgNoticeEquipment(c) {
   for (let i = 0; i < equip.length; i++) {
     const item = equip[i];
     if (!present(item)) continue;
-    if (item.curses.length > 0) {
-      t[160 /* WHERE_CURSED */] = t[160 /* WHERE_CURSED */] | BORG_EQUIP;
-      if (!t[159 /* FIRST_CURSED */]) t[159 /* FIRST_CURSED */] = i + 1;
-    }
+    noticeCurse(c, item, BORG_EQUIP);
     t[260 /* WEIGHT */] = t[260 /* WEIGHT */] + item.weight * item.number;
     if ((!isCursed(item) || item.artifact || c.R.uncursable(item)) && borgItemNoteNeedsId(item)) {
       t[254 /* ALL_NEED_ID */] = t[254 /* ALL_NEED_ID */] + 1;
@@ -8112,7 +8109,7 @@ function borgNoticeEquipment(c) {
   if (t[57 /* SAV */] >= 100) t[86 /* FRACT */] = 1;
   if (t[57 /* SAV */] >= 100 && t[76 /* RDARK */] && t[75 /* RLITE */]) t[77 /* RBLIND */] = 1;
   t[158 /* QUIVER_SLOTS */] = c.quiver.length;
-  for (const item of c.quiver) noticeAmmo(c, item);
+  for (const item of c.quiver) noticeAmmo(c, item, BORG_QUILL);
 }
 function applyCurses(t, item) {
   for (const name of item.curses) {
@@ -8218,15 +8215,12 @@ function borgNoticeInventory(c) {
       continue;
     }
     if (isAmmoTval(item.tval)) {
-      noticeAmmo(c, item);
+      noticeAmmo(c, item, BORG_INVEN);
       continue;
     }
     t[260 /* WEIGHT */] = t[260 /* WEIGHT */] + item.weight * item.number;
     if (borgItemNoteNeedsId(item)) t[254 /* ALL_NEED_ID */] = t[254 /* ALL_NEED_ID */] + 1;
-    if (item.curses.length > 0) {
-      t[160 /* WHERE_CURSED */] = t[160 /* WHERE_CURSED */] | BORG_INVEN;
-      if (!t[159 /* FIRST_CURSED */]) t[159 /* FIRST_CURSED */] = 1;
-    }
+    noticeCurse(c, item, BORG_INVEN);
     creditHas(c, item);
     switch (item.tval) {
       case TV_MUSHROOM:
@@ -8325,15 +8319,19 @@ function borgNoticeInventory(c) {
   t[39 /* FOOD */] = t[39 /* FOOD */] + t[41 /* FOOD_LO */];
   if (t[108 /* ISWEAK */] && t[39 /* FOOD */] >= 1e3) t[39 /* FOOD */] = t[39 /* FOOD */] - 1e3;
 }
-function noticeAmmo(c, item) {
+function noticeCurse(c, item, location) {
+  if (!c.R.uncursable(item)) return false;
+  c.t[160 /* WHERE_CURSED */] = c.t[160 /* WHERE_CURSED */] | location;
+  if (!c.t[159 /* FIRST_CURSED */]) c.t[159 /* FIRST_CURSED */] = item.handle + 1;
+  return true;
+}
+function noticeAmmo(c, item, location) {
   const { t } = c;
   t[260 /* WEIGHT */] = t[260 /* WEIGHT */] + item.weight * item.number;
   t[151 /* AMMO_COUNT */] = t[151 /* AMMO_COUNT */] + item.number;
   if (item.tval !== t[152 /* AMMO_TVAL */]) return;
   t[155 /* AMISSILES */] = t[155 /* AMISSILES */] + item.number;
-  if (item.curses.length > 0) {
-    t[160 /* WHERE_CURSED */] = t[160 /* WHERE_CURSED */] | BORG_QUILL;
-    if (!t[159 /* FIRST_CURSED */]) t[159 /* FIRST_CURSED */] = 1;
+  if (noticeCurse(c, item, location)) {
     t[157 /* AMISSILES_CURSED */] = t[157 /* AMISSILES_CURSED */] + item.number;
     return;
   }
@@ -10869,9 +10867,10 @@ function decurseCommand(ctx, d) {
   return borgReadScroll(ctx, SVAL.scroll.remove_curse, d) || borgUseStaff(ctx, SVAL.staff.remove_curse, d) || borgSpell(ctx, 68 /* REMOVE_CURSE */) || borgReadScroll(ctx, SVAL.scroll.star_remove_curse, d) || borgActivateItem(ctx, "act_remove_curse", d) || borgActivateItem(ctx, "act_remove_curse2", d);
 }
 function borgDecurseAny(ctx, d, playerHas2) {
-  if (!ctx.world.self.trait[159 /* FIRST_CURSED */]) return null;
+  const target = trait3(ctx, 159 /* FIRST_CURSED */);
+  if (!target) return null;
   if (!decurseMeans(ctx, d, playerHas2)) return null;
-  return decurseCommand(ctx, d);
+  return withItemTarget(ctx, decurseCommand(ctx, d), target - 1);
 }
 
 // src/item/item-enchant.ts
