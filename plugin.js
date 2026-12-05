@@ -16310,6 +16310,7 @@ function borgNearMonsterType(ctx, dist4) {
   const t = w.self.trait;
   const fight = getFightState(w);
   const danger2 = getDangerGlobals(w);
+  const raceBase = getThinkSession(w).resolvers.raceBase;
   fight.fightingSummoner = false;
   fight.fightingUnique = 0;
   fight.fightingEvilUnique = false;
@@ -16341,18 +16342,18 @@ function borgNearMonsterType(ctx, dist4) {
     const name = info.race;
     const rflags = info.raceFlags;
     const has2 = (f) => rflags.includes(f);
-    if (clevel <= 5 && name.includes("Squint")) w.facts.scaryGuyOnLevel = true;
-    if (clevel <= 6 && (cls === CLASS_MAGE || cls === CLASS_PRIEST) && name.includes("Squint"))
+    if (clevel <= 5 && prefixI(name, "squint")) w.facts.scaryGuyOnLevel = true;
+    if (clevel <= 6 && (cls === CLASS_MAGE || cls === CLASS_PRIEST) && prefixI(name, "squint"))
       w.facts.scaryGuyOnLevel = true;
     if (clevel <= 5 && (prefixI(name, "Grip") || prefixI(name, "Fang") || prefixI(name, "small kobold")))
       w.facts.scaryGuyOnLevel = true;
-    if (clevel <= 8 && (prefixI(name, "soldier") || prefixI(name, "cutpurse") || prefixI(name, "acolyte") || prefixI(name, "apprentice") || prefixI(name, "kobold") || prefixI(name, "jackal") || prefixI(name, "shrieker") || prefixI(name, "Farmer Maggot") || name.includes("Filthy street urchin") || name.includes("Battle-scarred veteran") || name.includes("Mean-looking mercenary")))
+    if (clevel <= 8 && (prefixI(name, "soldier") || prefixI(name, "cutpurse") || prefixI(name, "acolyte") || prefixI(name, "apprentice") || prefixI(name, "kobold") || prefixI(name, "jackal") || prefixI(name, "shrieker") || prefixI(name, "Farmer Maggot") || prefixI(name, "filthy street urchin") || prefixI(name, "battle-scarred veteran") || prefixI(name, "mean-looking mercenary")))
       w.facts.scaryGuyOnLevel = true;
     if (clevel <= 15 && (prefixI(name, "Bullroarer") || (prefixI(name, "giant white mouse") || prefixI(name, "white worm mass") || prefixI(name, "green worm mass")) && breederCount >= clevel))
       w.facts.scaryGuyOnLevel = true;
     if (clevel <= 20 && (prefixI(name, "cave spider") || prefixI(name, "red naga") || prefixI(name, "giant red frog") || prefixI(name, "radiation eye") || prefixI(name, "yellow worm mass") && breederCount >= clevel))
       w.facts.scaryGuyOnLevel = true;
-    if (clevel < 45 && (prefixI(name, "gravity") || prefixI(name, "inertia") || prefixI(name, "ancient dragon") || prefixI(name, "Beorn") || prefixI(name, "dread")))
+    if (clevel < 45 && (prefixI(name, "gravity") || prefixI(name, "inertia") || prefixI(raceBase?.(kill.rIdx) ?? "", "ancient dragon") || prefixI(name, "Beorn") || prefixI(name, "dread")))
       w.facts.scaryGuyOnLevel = true;
     if (!(t[100 /* SRNTHR */] ?? 0) && (prefixI(name, "Oss") || prefixI(name, "dracolich") || prefixI(name, "dracolisk")))
       w.facts.scaryGuyOnLevel = true;
@@ -18507,7 +18508,8 @@ function makeCoreResolvers(input) {
     loadoutPower: (ctx, change) => borgSimulatePower(ctx, change),
     loadoutDanger: (ctx, change) => borgSimulateDanger(ctx, change),
     loadoutDangerAnswer: (ctx, change) => borgSimulateDangerAnswer(ctx, change),
-    birthRandarts: () => input.birthRandarts?.() ?? null
+    birthRandarts: () => input.birthRandarts?.() ?? null,
+    raceBase: (ridx) => input.raceBase?.(ridx)
   };
 }
 
@@ -18757,7 +18759,7 @@ async function kindCosts(api) {
   const records = await valueOf2(api.content.records("object")) ?? [];
   return records.map((record) => typeof record["cost"] === "number" ? record["cost"] : 0);
 }
-async function monsterSymbols(api) {
+async function monsterIdentities(api) {
   const [races, bases, bound2] = await Promise.all([
     valueOf2(api.content.records("monster")),
     valueOf2(api.content.records("monster_base")),
@@ -18767,15 +18769,19 @@ async function monsterSymbols(api) {
   const byName = /* @__PURE__ */ new Map();
   for (const race of races ?? []) {
     const name = race["name"];
-    const symbol = race["glyph"] ?? baseSymbols.get(race["base"]);
-    if (typeof name === "string" && typeof symbol === "string" && !byName.has(name)) byName.set(name, symbol);
+    const base = race["base"];
+    const symbol = race["glyph"] ?? baseSymbols.get(base);
+    if (typeof name === "string" && !byName.has(name)) byName.set(name, {
+      ...typeof symbol === "string" ? { symbol } : {},
+      ...typeof base === "string" ? { base } : {}
+    });
   }
-  const symbols = /* @__PURE__ */ new Map();
+  const identities = /* @__PURE__ */ new Map();
   for (const race of bound2 ?? []) {
-    const symbol = byName.get(race.name);
-    if (symbol !== void 0) symbols.set(race.index, symbol);
+    const identity = byName.get(race.name);
+    if (identity !== void 0) identities.set(race.index, identity);
   }
-  return symbols;
+  return identities;
 }
 var ITEM_ANALYZERS = /* @__PURE__ */ new WeakMap();
 function itemAnalyzer(api) {
@@ -19205,7 +19211,7 @@ function createBridge(mod2) {
   let spells = [];
   let magic = null;
   let frame = null;
-  let symbols = /* @__PURE__ */ new Map();
+  let identities = /* @__PURE__ */ new Map();
   const objects = {
     lookupKind: (tval, sval) => {
       const activation = activations.kind(tval, sval);
@@ -19228,7 +19234,7 @@ function createBridge(mod2) {
       spells = messages;
       magic = await magicRecords(mod2, engine.core.EFFECT_ENTRIES);
       frame = await frameRecords(mod2);
-      symbols = await monsterSymbols(mod2);
+      identities = await monsterIdentities(mod2);
       feed = await watchMessages(mod2);
     },
     async readWorld() {
@@ -19249,7 +19255,8 @@ function createBridge(mod2) {
     resolverInput() {
       return {
         raceRecord: (ridx) => races.get(ridx),
-        raceSymbol: (ridx) => symbols.get(ridx),
+        raceSymbol: (ridx) => identities.get(ridx)?.symbol,
+        raceBase: (ridx) => identities.get(ridx)?.base,
         objects,
         birthRandarts: () => facts.birthRandarts ?? null,
         /* borg_think dispatches on the store screen, not the entrance grid (borg-think.c:324). */

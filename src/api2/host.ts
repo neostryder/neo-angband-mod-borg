@@ -15,7 +15,7 @@ import { bindCore, coreIsBound } from "../core-api.js";
 import type { CoreObjectLookup, CoreResolverInput } from "../resolvers.js";
 import { ActivationBook, LoadoutBook, RaceBook } from "./caches.js";
 import { watchMessages, type MessageFeed } from "./feed.js";
-import { blowActions, frameRecords, gameConstants, gradeFloors, kindCosts, magicRecords, monsterSymbols, spellMessages, trapKinds } from "./records.js";
+import { blowActions, frameRecords, gameConstants, gradeFloors, kindCosts, magicRecords, monsterIdentities, spellMessages, trapKinds } from "./records.js";
 import { borgTruth, type BorgTruth } from "./truth.js";
 import { readWorld, simulationView, type Statics, type World, type WorldFacts } from "./world.js";
 
@@ -56,7 +56,7 @@ export function createBridge(mod: ModApi2): Bridge {
   let spells: Awaited<ReturnType<typeof spellMessages>> = [];
   let magic: Awaited<ReturnType<typeof magicRecords>> | null = null;
   let frame: Awaited<ReturnType<typeof frameRecords>> = null;
-  let symbols: ReadonlyMap<number, string> = new Map();
+  let identities: Awaited<ReturnType<typeof monsterIdentities>> = new Map();
 
   /** The slice of the object registry the activation seam reads, answered from the caches. */
   const objects: CoreObjectLookup = {
@@ -83,7 +83,7 @@ export function createBridge(mod: ModApi2): Bridge {
       spells = messages;
       magic = await magicRecords(mod, engine.core.EFFECT_ENTRIES);
       frame = await frameRecords(mod);
-      symbols = await monsterSymbols(mod);
+      identities = await monsterIdentities(mod);
       feed = await watchMessages(mod);
     },
 
@@ -107,7 +107,8 @@ export function createBridge(mod: ModApi2): Bridge {
     resolverInput() {
       return {
         raceRecord: (ridx) => races.get(ridx),
-        raceSymbol: (ridx) => symbols.get(ridx),
+        raceSymbol: (ridx) => identities.get(ridx)?.symbol,
+        raceBase: (ridx) => identities.get(ridx)?.base,
         objects,
         birthRandarts: () => facts.birthRandarts ?? null,
         /* borg_think dispatches on the store screen, not the entrance grid (borg-think.c:324). */

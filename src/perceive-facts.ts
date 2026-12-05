@@ -23,6 +23,7 @@ import type { BorgContext } from "./context.js";
 import { BI } from "./trait/index.js";
 import { getFightState } from "./fight/index.js";
 import { getDangerGlobals } from "./danger/index.js";
+import { getThinkSession } from "./think-session.js";
 import { CLASS_MAGE, CLASS_PRIEST } from "./trait/index.js";
 
 /** Case-insensitive prefix test (prefix_i in the C). */
@@ -73,6 +74,7 @@ export function borgNearMonsterType(ctx: BorgContext, dist: number): void {
   const t = w.self.trait;
   const fight = getFightState(w);
   const danger = getDangerGlobals(w);
+  const raceBase = getThinkSession(w).resolvers.raceBase;
 
   /* reset the borg flags (borg-flow-kill.c:2696) */
   fight.fightingSummoner = false;
@@ -117,13 +119,12 @@ export function borgNearMonsterType(ctx: BorgContext, dist: number): void {
     const has = (f: string): boolean => rflags.includes(f);
 
     /*** Scary Guys (before the distance filter) ***/
-    /* borg_near_monster_type (borg-flow-kill.c:2727-2752) uses case-sensitive
-     * strstr; the four literals never match current lowercase town race names. */
-    if (clevel <= 5 && name.includes("Squint")) w.facts.scaryGuyOnLevel = true;
+    /* borg_near_monster_type (27e4ce3d7) handles canonical town names and dragon families. */
+    if (clevel <= 5 && prefixI(name, "squint")) w.facts.scaryGuyOnLevel = true;
     if (
       clevel <= 6 &&
       (cls === CLASS_MAGE || cls === CLASS_PRIEST) &&
-      name.includes("Squint")
+      prefixI(name, "squint")
     )
       w.facts.scaryGuyOnLevel = true;
     if (
@@ -143,9 +144,9 @@ export function borgNearMonsterType(ctx: BorgContext, dist: number): void {
         prefixI(name, "jackal") ||
         prefixI(name, "shrieker") ||
         prefixI(name, "Farmer Maggot") ||
-        name.includes("Filthy street urchin") ||
-        name.includes("Battle-scarred veteran") ||
-        name.includes("Mean-looking mercenary"))
+        prefixI(name, "filthy street urchin") ||
+        prefixI(name, "battle-scarred veteran") ||
+        prefixI(name, "mean-looking mercenary"))
     )
       w.facts.scaryGuyOnLevel = true;
     if (
@@ -170,7 +171,7 @@ export function borgNearMonsterType(ctx: BorgContext, dist: number): void {
       clevel < 45 &&
       (prefixI(name, "gravity") ||
         prefixI(name, "inertia") ||
-        prefixI(name, "ancient dragon") ||
+        prefixI(raceBase?.(kill.rIdx) ?? "", "ancient dragon") ||
         prefixI(name, "Beorn") ||
         prefixI(name, "dread"))
     )
