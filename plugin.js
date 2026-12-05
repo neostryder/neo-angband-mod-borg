@@ -3707,7 +3707,10 @@ function trait3(ctx, bi) {
 }
 function noLight(ctx) {
   const { x, y } = ctx.view.player().grid;
-  return trait3(ctx, 26 /* LIGHT */) <= 0 && !ctx.view.cell(x, y)?.glow;
+  const cell = ctx.view.cell(x, y);
+  if (cell === null) return true;
+  if (cell.seen !== void 0) return !cell.seen;
+  return trait3(ctx, 26 /* LIGHT */) <= 0 && !cell.glow;
 }
 function canRest(d) {
   return d?.canRest ?? true;
@@ -19088,7 +19091,7 @@ async function readWorld(api, reads) {
     const occupant = player.grid.x === x && player.grid.y === y ? -1 : occupants.get(y * width + x) ?? 0;
     const remembered = cells.get(y * width + x);
     if (remembered === void 0) {
-      return { x, y, feat: 0, passable: false, inView: false, known: false, monster: occupant, objectCount: 0, knownObjectCount: 0, glow: false, trap: false, vault: false };
+      return { x, y, feat: 0, passable: false, inView: false, seen: false, known: false, monster: occupant, objectCount: 0, knownObjectCount: 0, glow: false, trap: false, vault: false };
     }
     const memory = remembered.remembered;
     const view2 = {
@@ -19097,6 +19100,7 @@ async function readWorld(api, reads) {
       feat: memory.feat,
       passable: memory.passable,
       inView: remembered.visible,
+      seen: remembered.seen,
       known: true,
       vault: remembered.vault,
       monster: occupant,

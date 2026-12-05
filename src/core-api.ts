@@ -385,8 +385,8 @@ export type BorgTruthReads = Pick<AgentView, "monsters" | "simulateLoadout"> & {
   cell(x: number, y: number): BorgCell | null;
 };
 
-/** The API 2 bridge adds remembered vault knowledge to the decision view. */
-export type BorgCell = CellView & { vault?: boolean };
+/** The API 2 bridge carries remembered vaults and the current seen flag. */
+export type BorgCell = CellView & { vault?: boolean; seen?: boolean };
 
 /**
  * The view a controller is handed, split by what each accessor shows. The
