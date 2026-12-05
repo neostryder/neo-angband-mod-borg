@@ -10874,11 +10874,11 @@ function borgDecurseAny(ctx, d, playerHas2) {
 }
 
 // src/item/item-enchant.ts
-var ENCHANT_LIMIT = 12;
 function borgEnchantToA(ctx, d, playerHas2) {
   if (!trait3(ctx, 240 /* NEED_ENCHANT_TO_A */)) return null;
   if (!trait3(ctx, 237 /* AENCH_ARM */) && !trait3(ctx, 238 /* AENCH_SARM */)) return null;
   const canSpell = borgSpellOkayFail(ctx, 76 /* ENCHANT_ARMOUR */, 65, playerHas2) || trait3(ctx, 238 /* AENCH_SARM */) >= 1;
+  const limit = canSpell ? borgCfg().enchantLimit : 8;
   let best = null;
   let bestA = 99;
   for (const item of ctx.view.equipment()) {
@@ -10886,7 +10886,7 @@ function borgEnchantToA(ctx, d, playerHas2) {
     if (!isArmourSlot(item)) continue;
     if (!isIdent(item, d)) continue;
     const a = item.toA;
-    if (canSpell ? a >= ENCHANT_LIMIT : a >= 8) continue;
+    if (a >= limit) continue;
     if (best && bestA < a) continue;
     best = item;
     bestA = a;
@@ -10922,6 +10922,7 @@ function borgEnchantToD(ctx, d, playerHas2) {
 }
 function pickLeastEnchantedWeapon(ctx, d, playerHas2, bonus) {
   const canSpell = borgSpellOkayFail(ctx, 75 /* ENCHANT_WEAPON */, 65, playerHas2) || trait3(ctx, 236 /* AENCH_SWEP */) >= 1;
+  const limit = canSpell ? borgCfg().enchantLimit : 8;
   let best = null;
   let bestA = 99;
   for (const item of ctx.view.equipment()) {
@@ -10930,7 +10931,7 @@ function pickLeastEnchantedWeapon(ctx, d, playerHas2, bonus) {
     if (!isIdent(item, d)) continue;
     if (item.tval === TV.DIGGING) continue;
     const a = bonus(item);
-    if (canSpell ? a >= ENCHANT_LIMIT : a >= 8) continue;
+    if (a >= limit) continue;
     if (item.tval === TV.BOW && trait3(ctx, 154 /* AMMO_POWER */) < 3 && !item.artifact && !item.ego)
       continue;
     if (best && bestA < a) continue;
