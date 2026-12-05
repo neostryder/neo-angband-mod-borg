@@ -397,6 +397,25 @@ describe("one tick", () => {
     await host.dispose();
   });
 
+  it("forgets the previous town when the known level changes at the same depth", async () => {
+    const game = fakeGame({ engine: { core: Core }, scenario: { player: { depth: 0 } } });
+    const known = knownWorld(game.view);
+    const old = { ...known.level!, cells: [known.level!.cells[0]!] };
+    let level = old;
+    game.mod.view.world = async () => ({ ok: true, value: { ...known, level } });
+    const host = createBridge(game.mod);
+    await host.prime();
+    const borg = createBorg();
+    const tick = createTick(host, { ...borg, resetLevel: () => { borg.world.resetLevel = true; } });
+    await tick(game.mod, game.input());
+    const { x, y } = old.cells[0]!;
+    expect(borg.world.map.at(x, y).feat).toBe(old.cells[0]!.remembered.feat);
+    level = { ...old, levelId: old.levelId + 1, cells: [] };
+    await tick(game.mod, game.input());
+    expect(borg.world.map.at(x, y).feat).toBe(Core.FEAT.NONE);
+    await host.dispose();
+  });
+
   it("reads no world at a wait with a prompt, and waits out a death or other phase", async () => {
     const game = fakeGame();
     let reads = 0;

@@ -19191,7 +19191,7 @@ async function readWorld(api, reads) {
     inputToken: () => ({ epoch: known.token.epoch, revision: known.token.revision }),
     simulateLoadout: (change) => reads.loadouts.answer(change)
   };
-  return { view, facts: { shopnum: known.player.shopnum, kinds, birthRandarts } };
+  return { view, ...known.level ? { levelId: known.level.levelId } : {}, facts: { shopnum: known.player.shopnum, kinds, birthRandarts } };
 }
 
 // src/api2/host.ts
@@ -19397,6 +19397,7 @@ function createTick(bridge2, borg) {
   let lastScene = "";
   let lastCommand = "";
   let stalls = 0;
+  let lastLevel;
   return async (mod2, input) => {
     bridge2.setInput(input);
     if (input.prompt !== null) {
@@ -19406,6 +19407,11 @@ function createTick(bridge2, borg) {
     if (input.phase !== "play" && input.phase !== "store") return;
     const world = await bridge2.readWorld();
     if (world === null) return;
+    if (world.levelId !== void 0) {
+      const depth = world.view.player().depth;
+      if (lastLevel && lastLevel.id !== world.levelId && lastLevel.depth === depth) borg.resetLevel?.();
+      lastLevel = { id: world.levelId, depth };
+    }
     let facade = createActFacade();
     const shopNum = world.facts.shopnum;
     const canDecide = input.phase === "play" || shopNum !== null && shopNum >= 0;
@@ -19540,7 +19546,14 @@ async function begin(mod2) {
     grid.feat = 0;
     grid.info &= ~(BORG_MARK | BORG_VIEW);
   };
-  return { bridge: made, tick: createTick(made, { controller: borg.controller, rewind: borg.rewind, forget }) };
+  return { bridge: made, tick: createTick(made, {
+    controller: borg.controller,
+    rewind: borg.rewind,
+    forget,
+    resetLevel: () => {
+      borg.world.resetLevel = true;
+    }
+  }) };
 }
 var definition = {
   api: ">=2.6.0 <3.0.0",

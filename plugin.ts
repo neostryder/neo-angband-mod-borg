@@ -255,7 +255,10 @@ async function begin(mod: ModApi2): Promise<Running | null> {
     grid.feat = 0;
     grid.info &= ~(BORG_MARK | BORG_VIEW);
   };
-  return { bridge: made, tick: createTick(made, { controller: borg.controller, rewind: borg.rewind, forget }) };
+  return { bridge: made, tick: createTick(made, {
+    controller: borg.controller, rewind: borg.rewind, forget,
+    resetLevel: () => { borg.world.resetLevel = true; },
+  }) };
 }
 
 const definition: Api2ModDefinition = {

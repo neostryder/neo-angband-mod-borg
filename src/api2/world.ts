@@ -85,6 +85,7 @@ export interface WorldFacts {
 }
 
 export interface World {
+  readonly levelId?: number;
   readonly view: AgentView;
   readonly facts: WorldFacts;
 }
@@ -329,5 +330,5 @@ export async function readWorld(api: Api2Reads, reads: WorldReads): Promise<Worl
     inputToken: () => ({ epoch: known.token.epoch, revision: known.token.revision }),
     simulateLoadout: (change) => reads.loadouts.answer(change as never),
   };
-  return { view, facts: { shopnum: known.player.shopnum, kinds, birthRandarts } };
+  return { view, ...(known.level ? { levelId: known.level.levelId } : {}), facts: { shopnum: known.player.shopnum, kinds, birthRandarts } };
 }
