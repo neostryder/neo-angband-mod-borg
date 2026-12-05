@@ -158,7 +158,7 @@ export function borgNotice(ctx: BorgContext, opts: BorgTraitOpts = {}): void {
 
   borgNoticePlayer(c);
   borgNoticeEquipment(c);
-  borgNoticeInventory(c);
+  borgNoticeInventory(c, ctx);
   finishNotice(c);
 
   /* Publish the finished buffer. */
@@ -780,10 +780,11 @@ function applyCurses(t: number[], item: ItemView): void {
  * identity switch is ported verbatim, gated on the caller-supplied svals table
  * (config.ts); absent svals mean these amounts stay 0 (faithful "unaware").
  */
-function borgNoticeInventory(c: Ctx): void {
+function borgNoticeInventory(c: Ctx, ctx: BorgContext): void {
   const { t, d, inven, R } = c;
   const sv = R.svals;
   const equip = c.equip;
+  const books = ctx.view.spellbooks().slice(0, d.amtBook.length).map((book) => ctx.bookKind?.(book.tval, book.name));
 
   for (let i = 0; i < PACK_SIZE - t[BI.QUIVER_SLOTS]!; i++) {
     const item = inven[i];
@@ -806,6 +807,12 @@ function borgNoticeInventory(c: Ctx): void {
 
     /* has[] by role (trait.c:2243). Keyed on the resolved sval identity. */
     creditHas(c, item);
+
+    /* borg_notice_inventory (borg-trait.c:2240-2262) counts only browsable kinds. */
+    if (item.aware && (!isCursed(item) || item.artifact || R.uncursable(item))) {
+      const book = books.findIndex((kind) => kind?.tval === item.tval && kind.sval === item.sval);
+      if (book >= 0) d.amtBook[book] = d.amtBook[book]! + item.number;
+    }
 
     switch (item.tval) {
       case TV_MUSHROOM:
