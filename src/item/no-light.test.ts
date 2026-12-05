@@ -44,7 +44,7 @@ function scenario(options: {
   mana?: number;
   fail?: number;
   inventory?: ItemView[];
-  equipment?: ItemView[];
+  equipment?: (ItemView | null)[];
   glow?: boolean;
   food?: number;
   forceDescend?: boolean;
@@ -308,6 +308,18 @@ describe("corridor beams (borg-light.c:673-904; borg-fight-defend.c:2802-2810)",
 });
 
 describe("recovery illumination scans (borg-light.c:139-220)", () => {
+  it("maps torchlight one grid short of its strength", () => {
+    const s = scenario({ lightRadius: 2, equipment: [null, null, null, null, null, item({ tval: TV.LIGHT })] });
+    expect(s.world.map.at(11, 10).info & BORG_LIGHT).not.toBe(0);
+    expect(s.world.map.at(12, 10).info & BORG_LIGHT).toBe(0);
+  });
+
+  it("uses the corner test for a strength-two light", () => {
+    const s = scenario({ lightRadius: 2, player: { hp: 90 },
+      equipment: [item({ artifact: true, artifactName: "ILLUMINATION", activation: true, handle: 42 })] });
+    expect(borgRecover(s.ctx, buildItemDeps(s.session))?.code).toBe("activate");
+  });
+
   it("counts remembered diagonal walls before recovery rest", () => {
     const s = scenario({ lightRadius: 1, player: { hp: 90 },
       equipment: [item({ artifact: true, artifactName: "ILLUMINATION", activation: true, handle: 42 })] });
@@ -316,7 +328,7 @@ describe("recovery illumination scans (borg-light.c:139-220)", () => {
   });
 
   it("counts torchlight flags instead of visible floors before recovery rest", () => {
-    const s = scenario({ lightRadius: 2, player: { hp: 90 },
+    const s = scenario({ lightRadius: 3, player: { hp: 90 },
       equipment: [item({ artifact: true, artifactName: "ILLUMINATION", activation: true, handle: 42 })] });
     for (let y = 8; y <= 12; y++) for (let x = 8; x <= 12; x++) s.world.map.at(x, y).info &= ~BORG_LIGHT;
     expect(borgRecover(s.ctx, buildItemDeps(s.session))?.code).toBe("rest");

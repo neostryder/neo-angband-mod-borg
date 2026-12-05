@@ -241,7 +241,8 @@ function borgUpdateLight(world: BorgWorld, view: BorgView): void {
 
   const cy = world.self.c.y;
   const cx = world.self.c.x;
-  const radius = world.self.trait[BI.LIGHT] ?? 0;
+  // borg_update_light (559d1c5d1) maps one fewer grid than the light strength.
+  const radius = Math.max((world.self.trait[BI.LIGHT] ?? 0) - 1, 0);
   const lightUp = (y: number, x: number): void => {
     if (!map.inBounds(x, y)) return;
     map.at(x, y).info |= BORG_LIGHT;

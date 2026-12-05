@@ -7908,7 +7908,6 @@ function borgNoticeEquipment(c) {
       if (hasFlag2(item, "LIGHT_2")) t[26 /* LIGHT */] = t[26 /* LIGHT */] + 2;
       else if (hasFlag2(item, "LIGHT_3")) t[26 /* LIGHT */] = t[26 /* LIGHT */] + 3;
       if (mod(item, "LIGHT") > 0 && c.cls === CLASS_NECROMANCER) t[26 /* LIGHT */] = t[26 /* LIGHT */] - 1;
-      t[26 /* LIGHT */] = t[26 /* LIGHT */] + mod(item, "LIGHT");
     }
     t[46 /* MOD_MOVES */] = t[46 /* MOD_MOVES */] + mod(item, "MOVES");
     t[47 /* DAM_RED */] = t[47 /* DAM_RED */] + mod(item, "DAM_RED");
@@ -11073,10 +11072,9 @@ function borgCheckLightOnly(ctx, d, playerHas2) {
     return borgCheckDarkOnly(ctx, d, playerHas2);
   }
   if (self.whenCallLight !== 0 && borgT - self.whenCallLight < 7) return null;
-  const lightRadius = trait3(ctx, 26 /* LIGHT */);
-  if (lightRadius === 1) {
+  if (trait3(ctx, 26 /* LIGHT */) <= 2) {
     if (cornerScan(ctx) > 2) return null;
-  } else if (lightRadius > 1) {
+  } else {
     if (litFloorScan(ctx, 2) < 11) return null;
   }
   const cmd = borgActivateItem(ctx, "act_illumination", d) || borgActivateItem(ctx, "act_light", d) || borgZapRod(ctx, SVAL.rod.illumination, d) || borgUseStaff(ctx, SVAL.staff.light, d) || borgReadScroll(ctx, SVAL.scroll.light, d) || borgSpellFail(ctx, 1 /* LIGHT_ROOM */, 40, playerHas2) || borgSpellFail(ctx, 57 /* CALL_LIGHT */, 40, playerHas2);
@@ -17933,7 +17931,7 @@ function borgUpdateLight(world, view) {
   }
   const cy = world.self.c.y;
   const cx = world.self.c.x;
-  const radius = world.self.trait[26 /* LIGHT */] ?? 0;
+  const radius = Math.max((world.self.trait[26 /* LIGHT */] ?? 0) - 1, 0);
   const lightUp = (y, x) => {
     if (!map.inBounds(x, y)) return;
     map.at(x, y).info |= BORG_LIGHT;
