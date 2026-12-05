@@ -212,11 +212,13 @@ describe("borg_notice equipment derivation", () => {
     expect(t[BI.WEIGHT]).toBe(250);
   });
 
-  it("ignores _2 brands (borg only sees the _3 element brand)", () => {
-    const weapon = item({ tval: 9, dd: 1, ds: 4, weight: 30, brands: ["ACID_2"] });
+  it.each([["ACID_2", 4], ["ACID_3", 5], ["POIS_2", 6], ["POIS_3", 7]] as const)("values the known %s brand", (brand, factor) => {
+    const weapon = item({ tval: 9, dd: 1, ds: 4, weight: 30, brands: [brand] });
     const ctx = mkCtx({}, equipArray({ 0: weapon }));
+    const plain = mkCtx({}, equipArray({ 0: { ...weapon, brands: [] } }));
     borgNotice(ctx);
-    expect(ctx.world.self.trait[BI.WB_ACID]).toBe(0);
+    borgNotice(plain);
+    expect(borgPower(ctx) - borgPower(plain)).toBe(1 * 4 * 20 * 3 * ctx.world.self.trait[BI.BLOWS]! * factor / 2);
   });
 
   it("keeps the strongest slays across equipment slots", () => {

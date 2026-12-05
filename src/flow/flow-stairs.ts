@@ -306,7 +306,7 @@ export function borgPrepLeaveLevelSpells(
     }
   }
 
-  if (!temp.venom && !trait(w, BI.WB_POIS)) {
+  if (!temp.venom && !trait(w, BI.WB_POIS2) && !trait(w, BI.WB_POIS)) {
     const cmd = borgSpellFail(ctx, Spell.VENOM, 15);
     if (cmd) {
       self.noRestPrep = 18000;

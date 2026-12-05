@@ -132,6 +132,18 @@ describe("borgBestMult (attack.c:374)", () => {
 
 describe("borgThrustDamageOne (attack.c:100)", () => {
   const traits = { WDD: 2, WDS: 6, BLOWS: 1, THN: 100, CLEVEL: 10, CDEPTH: 1 };
+  it.each([["FIRE_2", false, 13], ["FIRE_3", false, 19], ["FIRE_2", true, 6]] as const)(
+    "uses the %s multiplier when fire immunity is %s", (brand, immune, damage) => {
+      const ctx = makeCtx({ monsters: [{ grid: { x: 21, y: 12 } }] });
+      ctx.view.equipment = () => [item({ tval: TV.SWORD, dd: 2, ds: 6, brands: [brand] })];
+      borgNotice(ctx);
+      for (const [key, value] of Object.entries(traits)) ctx.world.self.trait[BI[key as keyof typeof BI]] = value;
+      ctx.world.kills.at(1).power = 100;
+      getDangerGlobals(ctx.world).resolveFacts = () => facts({ flags: new Set(immune ? ["IM_FIRE"] : []) });
+      expect(borgThrustDamageOne(ctx, 1)).toBe(damage);
+    },
+  );
+
   it("2d6 warrior, chance capped at 95% -> 6", () => {
     const ctx = makeCtx({ monsters: [{ grid: { x: 21, y: 12 } }] }, traits);
     ctx.world.kills.at(1).power = 100;

@@ -7,7 +7,7 @@ import type { ItemView } from "@rpgm-tools/neo-angband-core";
 import type { BorgContext } from "../context.js";
 import { BI } from "./trait-index.js";
 import { resolveOpts, type BorgTraitOpts } from "./config.js";
-import { hasBrand3, hasFlag, present, resLevel, slayMult } from "./item-util.js";
+import { hasFlag, present, resLevel, slayMult, swapBrandValue } from "./item-util.js";
 import { isCursed, perItemValue } from "../item/deps.js";
 import { Spell, borgSpellLegalFail } from "../item/magic.js";
 import { TV } from "../item/svals.js";
@@ -79,7 +79,7 @@ export function borgWeaponSwap(
       + (trait(BI.TODAM) + item.toD) * 75;
     const slay = (name: string): number => slayMult(item, name);
     let dam = damage * 2 * trait(BI.BLOWS);
-    if (!trait(BI.WS_ANIMAL) && !trait(BI.WB_ELEC) && slay("ANIMAL"))
+    if (!trait(BI.WS_ANIMAL) && !trait(BI.WB_ELEC2) && slay("ANIMAL"))
       value += Math.trunc(dam * slay("ANIMAL") / 2);
     if (!trait(BI.WS_EVIL) && slay("EVIL")) value += Math.trunc(dam * slay("EVIL") / 2);
     dam = damage * 3 * trait(BI.BLOWS);
@@ -89,9 +89,7 @@ export function borgWeaponSwap(
         value += Math.trunc(dam * slay(name) / 2);
     }
     if (!trait(BI.WS_TROLL) && slay("TROLL")) value += dam;
-    for (const [name, bi, factor] of [["ACID", BI.WB_ACID, 4], ["ELEC", BI.WB_ELEC, 5],
-      ["FIRE", BI.WB_FIRE, 3], ["COLD", BI.WB_COLD, 3], ["POIS", BI.WB_POIS, 3]] as const)
-      if (!trait(bi) && hasBrand3(item, name)) value += Math.trunc(dam * factor / 2);
+    value += swapBrandValue(item, trait, dam);
     for (const [name, bi] of [["ORC", BI.WS_ORC], ["TROLL", BI.WS_TROLL]] as const)
       if (!trait(bi) && !trait(BI.WS_EVIL) && slay(name)) value += Math.trunc(dam * slay(name) / 2);
     if (trait(BI.MAXDEPTH) >= 25 && trait(BI.MAXDEPTH) <= 40 && trait(BI.GOLD) < 100000 && digger)

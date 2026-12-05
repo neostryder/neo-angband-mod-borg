@@ -36,12 +36,14 @@ it("retains the C no-useful-backup sentinel and usefulness threshold", () => {
 it("keeps later carried-pack ties as C does, independently of strict HOME improvement", () => {
   expect(borgWeaponSwap(context(), {}, [item(),item({handle:2})]).handle).toBe(2);
 });
-it("uses the C electric-brand multiplier only when the current weapon lacks it", () => {
-  const ctx = context(), sword = item({brands:["ELEC_3"]});
-  expect(borgWeaponSwap(ctx, {}, [sword]).value).toBe(5999); //1499 +300*3*2*5/2.
-  ctx.world.self.trait[BI.WB_ELEC] = 1;
-  expect(borgWeaponSwap(ctx, {}, [sword]).value).toBe(1499);
-});
+it.each([["ELEC_2", BI.WB_ELEC2, 5999], ["ELEC_3", BI.WB_ELEC, 6899]] as const)(
+  "scores %s when the current weapon lacks it", (brand, trait, value) => {
+    const ctx = context(), sword = item({brands:[brand]});
+    expect(borgWeaponSwap(ctx, {}, [sword]).value).toBe(value);
+    ctx.world.self.trait[trait] = 1;
+    expect(borgWeaponSwap(ctx, {}, [sword]).value).toBe(1499);
+  },
+);
 it("adds the named nether score at depth54 and removes it when already covered", () => {
   const ctx = context(), sword = item({resists:[{element:"NETHER",level:1}]});
   ctx.world.self.trait[BI.MAXDEPTH] = 54;

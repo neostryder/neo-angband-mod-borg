@@ -844,7 +844,7 @@ function hostController(decide) {
 }
 
 // src/trait/trait-index.ts
-var BI_MAX = 265 /* MAX */;
+var BI_MAX = 270 /* MAX */;
 var CLASS_WARRIOR = 0;
 var CLASS_MAGE = 1;
 var CLASS_DRUID = 2;
@@ -2310,7 +2310,7 @@ function borgDangerPhysical(world, g, facts, fullDamage) {
         z = dDice * dSide;
         power = 5;
         if (!g.lightTimeout || g.lightNoFuel) break;
-        if (trait2(world, 213 /* AFUEL */) > 5) break;
+        if (trait2(world, 218 /* AFUEL */) > 5) break;
         z += 5;
         if (pfe && !attacking) z = div(z, 2);
         break;
@@ -4014,8 +4014,22 @@ function resLevel(item, element) {
   for (const r of item.resists) if (r.element === element) return r.level;
   return 0;
 }
-function hasBrand3(item, element) {
-  return item.brands.includes(`${element}_3`);
+function hasBrand(item, element, multiplier) {
+  return item.brands.includes(`${element}_${multiplier}`);
+}
+function swapBrandValue(item, trait4, damage) {
+  let value = 0;
+  for (const [element, weak, strong, factor] of [
+    ["ACID", 205 /* WB_ACID2 */, 210 /* WB_ACID */, 4],
+    ["ELEC", 206 /* WB_ELEC2 */, 211 /* WB_ELEC */, 5],
+    ["FIRE", 207 /* WB_FIRE2 */, 212 /* WB_FIRE */, 3],
+    ["COLD", 208 /* WB_COLD2 */, 213 /* WB_COLD */, 3],
+    ["POIS", 209 /* WB_POIS2 */, 214 /* WB_POIS */, 3]
+  ]) {
+    if (!trait4(weak) && hasBrand(item, element, 2)) value += Math.trunc(damage * factor / 2);
+    if (!trait4(strong) && hasBrand(item, element, 3)) value += Math.trunc(damage * (factor + 1) / 2);
+  }
+  return value;
 }
 function slayMult(item, race) {
   let m = 0;
@@ -4091,13 +4105,12 @@ function borgArmourSwap(ctx, opts = {}, inventory = ctx.view.inventory(), select
     let value = -1 + damage * (trait4(146 /* BLOWS */) + 1) + (trait4(134 /* TOHIT */) + item.toH) * 100 + (trait4(135 /* TODAM */) + item.toD) * 35;
     const slay = (name) => slayMult(item, name);
     let dam = damage * 2 * trait4(146 /* BLOWS */);
-    if (!trait4(193 /* WS_ANIMAL */) && !trait4(206 /* WB_ELEC */) && slay("ANIMAL")) value += Math.trunc(dam * slay("ANIMAL") / 2);
+    if (!trait4(193 /* WS_ANIMAL */) && !trait4(206 /* WB_ELEC2 */) && slay("ANIMAL")) value += Math.trunc(dam * slay("ANIMAL") / 2);
     if (!trait4(194 /* WS_EVIL */) && slay("EVIL")) value += Math.trunc(dam * slay("EVIL") / 2);
     dam = damage * 3 * trait4(146 /* BLOWS */);
     for (const [name, bi] of [["UNDEAD", 195 /* WS_UNDEAD */], ["DEMON", 196 /* WS_DEMON */], ["GIANT", 199 /* WS_GIANT */], ["DRAGON", 200 /* WS_DRAGON */]])
       if (!trait4(bi) && !(name === "DRAGON" && trait4(203 /* WK_DRAGON */)) && slay(name)) value += Math.trunc(dam * slay(name) / 2);
-    for (const [name, bi, factor] of [["ACID", 205 /* WB_ACID */, 4], ["ELEC", 206 /* WB_ELEC */, 5], ["FIRE", 207 /* WB_FIRE */, 3], ["COLD", 208 /* WB_COLD */, 3], ["POIS", 209 /* WB_POIS */, 3]])
-      if (!trait4(bi) && hasBrand3(item, name)) value += Math.trunc(dam * factor / 2);
+    value += swapBrandValue(item, trait4, dam);
     for (const [name, bi] of [["ORC", 197 /* WS_ORC */], ["TROLL", 198 /* WS_TROLL */]]) {
       if (!trait4(bi) && slay(name)) value += Math.trunc(dam * slay(name) / 2);
       if (!trait4(bi) && !trait4(194 /* WS_EVIL */) && slay(name)) value += Math.trunc(dam * slay(name) / 2);
@@ -4737,7 +4750,7 @@ function borgWeaponSwap(ctx, opts = {}, inventory = ctx.view.inventory()) {
     let value = -1 + damage * (trait4(146 /* BLOWS */) + 1) + (trait4(134 /* TOHIT */) + item.toH) * 100 + (trait4(135 /* TODAM */) + item.toD) * 75;
     const slay = (name) => slayMult(item, name);
     let dam = damage * 2 * trait4(146 /* BLOWS */);
-    if (!trait4(193 /* WS_ANIMAL */) && !trait4(206 /* WB_ELEC */) && slay("ANIMAL"))
+    if (!trait4(193 /* WS_ANIMAL */) && !trait4(206 /* WB_ELEC2 */) && slay("ANIMAL"))
       value += Math.trunc(dam * slay("ANIMAL") / 2);
     if (!trait4(194 /* WS_EVIL */) && slay("EVIL")) value += Math.trunc(dam * slay("EVIL") / 2);
     dam = damage * 3 * trait4(146 /* BLOWS */);
@@ -4752,14 +4765,7 @@ function borgWeaponSwap(ctx, opts = {}, inventory = ctx.view.inventory()) {
         value += Math.trunc(dam * slay(name) / 2);
     }
     if (!trait4(198 /* WS_TROLL */) && slay("TROLL")) value += dam;
-    for (const [name, bi, factor] of [
-      ["ACID", 205 /* WB_ACID */, 4],
-      ["ELEC", 206 /* WB_ELEC */, 5],
-      ["FIRE", 207 /* WB_FIRE */, 3],
-      ["COLD", 208 /* WB_COLD */, 3],
-      ["POIS", 209 /* WB_POIS */, 3]
-    ])
-      if (!trait4(bi) && hasBrand3(item, name)) value += Math.trunc(dam * factor / 2);
+    value += swapBrandValue(item, trait4, dam);
     for (const [name, bi] of [["ORC", 197 /* WS_ORC */], ["TROLL", 198 /* WS_TROLL */]])
       if (!trait4(bi) && !trait4(194 /* WS_EVIL */) && slay(name)) value += Math.trunc(dam * slay(name) / 2);
     if (trait4(106 /* MAXDEPTH */) >= 25 && trait4(106 /* MAXDEPTH */) <= 40 && trait4(45 /* GOLD */) < 1e5 && digger)
@@ -5951,7 +5957,7 @@ function borgPrepLeaveLevelSpells(ctx) {
       return cmd;
     }
   }
-  if (!temp.venom && !trait(w, 209 /* WB_POIS */)) {
+  if (!temp.venom && !trait(w, 209 /* WB_POIS2 */) && !trait(w, 214 /* WB_POIS */)) {
     const cmd = borgSpellFail(ctx, 127 /* VENOM */, 15);
     if (cmd) {
       self.noRestPrep = 18e3;
@@ -7388,7 +7394,7 @@ function borgQuaffCrit(ctx, noCheck, d) {
     return cmd2;
   }
   if (borgT - st2.whenLastQuaff > 4 && ctx.rng.randint1(100) < 75) return null;
-  if (trait3(ctx, 231 /* ACCW */) < 2) return null;
+  if (trait3(ctx, 236 /* ACCW */) < 2) return null;
   const cmd = borgQuaffPotion(ctx, sval, d);
   if (cmd) st2.whenLastQuaff = borgT;
   return cmd;
@@ -7826,7 +7832,7 @@ function borgNoticePlayer(c) {
   }
   t[44 /* SPEED */] = p.speed;
   t[52 /* INFRA */] = p.seeInfra;
-  t[263 /* SAURON_DEAD */] = uniqueSlain(p, "sauron-the-sorcerer", "Sauron, the Sorcerer") ? 1 : 0;
+  t[268 /* SAURON_DEAD */] = uniqueSlain(p, "sauron-the-sorcerer", "Sauron, the Sorcerer") ? 1 : 0;
 }
 function localRaceId(raceId) {
   const at = raceId.indexOf(":");
@@ -7847,6 +7853,7 @@ function borgNoticeEquipment(c) {
   let extraMight = 0;
   let myNumFire = 1;
   const pf = p.objectFlags;
+  if (c.R.frame.acidResistance) t[72 /* RACID */] = 1;
   if (pf.includes("SLOW_DIGEST")) t[48 /* SDIG */] = 1;
   if (pf.includes("FEATHER")) t[49 /* FEATH */] = 1;
   if (pf.includes("REGEN")) t[50 /* REG */] = 1;
@@ -7870,10 +7877,10 @@ function borgNoticeEquipment(c) {
     const item = equip[i];
     if (!present(item)) continue;
     noticeCurse(c, item, BORG_EQUIP);
-    t[260 /* WEIGHT */] = t[260 /* WEIGHT */] + item.weight * item.number;
+    t[265 /* WEIGHT */] = t[265 /* WEIGHT */] + item.weight * item.number;
     if ((!isCursed(item) || item.artifact || c.R.uncursable(item)) && borgItemNoteNeedsId(item)) {
-      t[254 /* ALL_NEED_ID */] = t[254 /* ALL_NEED_ID */] + 1;
-      t[253 /* WORN_NEED_ID */] = t[253 /* WORN_NEED_ID */] + 1;
+      t[259 /* ALL_NEED_ID */] = t[259 /* ALL_NEED_ID */] + 1;
+      t[258 /* WORN_NEED_ID */] = t[258 /* WORN_NEED_ID */] + 1;
     }
     const known = c.R.frame.statKnown;
     t[5 /* ASTR */] = t[5 /* ASTR */] + mod(item, "STR") * (known ? known[0] ?? 0 : 1);
@@ -7892,11 +7899,16 @@ function borgNoticeEquipment(c) {
     if (t[195 /* WS_UNDEAD */] >= 5) t[201 /* WK_UNDEAD */] = 1;
     if (t[196 /* WS_DEMON */] >= 5) t[202 /* WK_DEMON */] = 1;
     if (t[200 /* WS_DRAGON */] >= 5) t[203 /* WK_DRAGON */] = 1;
-    if (hasBrand3(item, "ACID")) t[205 /* WB_ACID */] = 1;
-    if (hasBrand3(item, "ELEC")) t[206 /* WB_ELEC */] = 1;
-    if (hasBrand3(item, "FIRE")) t[207 /* WB_FIRE */] = 1;
-    if (hasBrand3(item, "COLD")) t[208 /* WB_COLD */] = 1;
-    if (hasBrand3(item, "POIS")) t[209 /* WB_POIS */] = 1;
+    if (hasBrand(item, "ACID", 2)) t[205 /* WB_ACID2 */] = 1;
+    if (hasBrand(item, "ELEC", 2)) t[206 /* WB_ELEC2 */] = 1;
+    if (hasBrand(item, "FIRE", 2)) t[207 /* WB_FIRE2 */] = 1;
+    if (hasBrand(item, "COLD", 2)) t[208 /* WB_COLD2 */] = 1;
+    if (hasBrand(item, "POIS", 2)) t[209 /* WB_POIS2 */] = 1;
+    if (hasBrand(item, "ACID", 3)) t[210 /* WB_ACID */] = 1;
+    if (hasBrand(item, "ELEC", 3)) t[211 /* WB_ELEC */] = 1;
+    if (hasBrand(item, "FIRE", 3)) t[212 /* WB_FIRE */] = 1;
+    if (hasBrand(item, "COLD", 3)) t[213 /* WB_COLD */] = 1;
+    if (hasBrand(item, "POIS", 3)) t[214 /* WB_POIS */] = 1;
     if (hasFlag2(item, "IMPACT")) t[204 /* W_IMPACT */] = 1;
     t[52 /* INFRA */] = t[52 /* INFRA */] + mod(item, "INFRA");
     t[58 /* STL */] = t[58 /* STL */] + mod(item, "STEALTH");
@@ -7961,7 +7973,7 @@ function borgNoticeEquipment(c) {
     if (hasFlag2(item, "SUST_DEX")) t[23 /* SDEX */] = 1;
     if (hasFlag2(item, "SUST_CON")) t[24 /* SCON */] = 1;
     const bonuses = (resLevel(item, "POIS") > 0 ? 1 : 0) + (resLevel(item, "SOUND") > 0 ? 1 : 0) + (resLevel(item, "SHARD") > 0 ? 1 : 0) + (resLevel(item, "NEXUS") > 0 ? 1 : 0) + (resLevel(item, "NETHER") > 0 ? 1 : 0) + (resLevel(item, "CHAOS") > 0 ? 1 : 0) + (resLevel(item, "DISEN") > 0 ? 1 : 0) + (resLevel(item, "FIRE") > 0 && resLevel(item, "COLD") > 0 && resLevel(item, "ELEC") > 0 && resLevel(item, "ACID") > 0 ? 1 : 0) + (hasFlag2(item, "SUST_STR") && hasFlag2(item, "SUST_INT") && hasFlag2(item, "SUST_WIS") && hasFlag2(item, "SUST_DEX") && hasFlag2(item, "SUST_CON") ? 1 : 0);
-    if (bonuses > 2) t[258 /* MULTIPLE_BONUSES */] = t[258 /* MULTIPLE_BONUSES */] + bonuses;
+    if (bonuses > 2) t[263 /* MULTIPLE_BONUSES */] = t[263 /* MULTIPLE_BONUSES */] + bonuses;
     let toA = item.toA;
     if (!item.artifact && !item.ego && item.ac >= 1 && toA + item.ac <= 0) {
       toA = -20;
@@ -8100,18 +8112,18 @@ function borgNoticeEquipment(c) {
     if (item.curses.length > 0) continue;
     if (i === SLOT_BOW && t[154 /* AMMO_POWER */] < 3 && !item.artifact && !item.ego)
       continue;
-    const canEnch = c.R.spells.spellLegalFail("ENCHANT_WEAPON", 65) || t[236 /* AENCH_SWEP */] >= 1;
+    const canEnch = c.R.spells.spellLegalFail("ENCHANT_WEAPON", 65) || t[241 /* AENCH_SWEP */] >= 1;
     const hLimit = canEnch ? enchLimit : 8;
-    if (item.toH < hLimit) t[241 /* NEED_ENCHANT_TO_H */] = t[241 /* NEED_ENCHANT_TO_H */] + hLimit - item.toH;
-    if (item.toD < hLimit) t[242 /* NEED_ENCHANT_TO_D */] = t[242 /* NEED_ENCHANT_TO_D */] + hLimit - item.toD;
+    if (item.toH < hLimit) t[246 /* NEED_ENCHANT_TO_H */] = t[246 /* NEED_ENCHANT_TO_H */] + hLimit - item.toH;
+    if (item.toD < hLimit) t[247 /* NEED_ENCHANT_TO_D */] = t[247 /* NEED_ENCHANT_TO_D */] + hLimit - item.toD;
   }
   for (let i = SLOT_BODY; i <= SLOT_FEET; i++) {
     const item = equip[i];
     if (!present(item)) continue;
     if (item.curses.length > 0) continue;
-    const canEnch = c.R.spells.spellLegalFail("ENCHANT_ARMOUR", 65) || t[238 /* AENCH_SARM */] >= 1;
+    const canEnch = c.R.spells.spellLegalFail("ENCHANT_ARMOUR", 65) || t[243 /* AENCH_SARM */] >= 1;
     const aLimit = canEnch ? enchLimit : 8;
-    if (item.toA < aLimit) t[240 /* NEED_ENCHANT_TO_A */] = t[240 /* NEED_ENCHANT_TO_A */] + aLimit - item.toA;
+    if (item.toA < aLimit) t[245 /* NEED_ENCHANT_TO_A */] = t[245 /* NEED_ENCHANT_TO_A */] + aLimit - item.toA;
   }
   if (t[105 /* CDEPTH */] === 0 && c.R.spells.spellLegal("SENSE_INVISIBLE"))
     t[51 /* SINV */] = 1;
@@ -8222,15 +8234,15 @@ function borgNoticeInventory(c, ctx) {
   for (let i = 0; i < packSize - t[158 /* QUIVER_SLOTS */]; i++) {
     const item = inven[i];
     if (!present(item)) {
-      t[262 /* EMPTY */] = t[262 /* EMPTY */] + 1;
+      t[267 /* EMPTY */] = t[267 /* EMPTY */] + 1;
       continue;
     }
     if (isAmmoTval(item.tval)) {
       noticeAmmo(c, item, BORG_INVEN);
       continue;
     }
-    t[260 /* WEIGHT */] = t[260 /* WEIGHT */] + item.weight * item.number;
-    if (borgItemNoteNeedsId(item)) t[254 /* ALL_NEED_ID */] = t[254 /* ALL_NEED_ID */] + 1;
+    t[265 /* WEIGHT */] = t[265 /* WEIGHT */] + item.weight * item.number;
+    if (borgItemNoteNeedsId(item)) t[259 /* ALL_NEED_ID */] = t[259 /* ALL_NEED_ID */] + 1;
     noticeCurse(c, item, BORG_INVEN);
     creditHas(c, item);
     if (item.aware && (!isCursed(item) || item.artifact || R2.uncursable(item))) {
@@ -8243,16 +8255,16 @@ function borgNoticeInventory(c, ctx) {
         noticeFood(c, item);
         break;
       case TV_POTION:
-        if (item.sval === sv.potion_healing) t[214 /* AHEAL */] = t[214 /* AHEAL */] + item.number;
-        else if (item.sval === sv.potion_star_healing) t[215 /* AEZHEAL */] = t[215 /* AEZHEAL */] + item.number;
-        else if (item.sval === sv.potion_life) t[216 /* ALIFE */] = t[216 /* ALIFE */] + item.number;
-        else if (item.sval === sv.potion_cure_critical) t[231 /* ACCW */] = t[231 /* ACCW */] + item.number;
-        else if (item.sval === sv.potion_cure_serious) t[232 /* ACSW */] = t[232 /* ACSW */] + item.number;
-        else if (item.sval === sv.potion_cure_light) t[233 /* ACLW */] = t[233 /* ACLW */] + item.number;
-        else if (item.sval === sv.potion_cure_poison) t[222 /* ACUREPOIS */] = t[222 /* ACUREPOIS */] + item.number;
-        else if (item.sval === sv.potion_resist_heat) t[244 /* ARESHEAT */] = t[244 /* ARESHEAT */] + item.number;
-        else if (item.sval === sv.potion_resist_cold) t[245 /* ARESCOLD */] = t[245 /* ARESCOLD */] + item.number;
-        else if (item.sval === sv.potion_resist_pois) t[246 /* ARESPOIS */] = t[246 /* ARESPOIS */] + item.number;
+        if (item.sval === sv.potion_healing) t[219 /* AHEAL */] = t[219 /* AHEAL */] + item.number;
+        else if (item.sval === sv.potion_star_healing) t[220 /* AEZHEAL */] = t[220 /* AEZHEAL */] + item.number;
+        else if (item.sval === sv.potion_life) t[221 /* ALIFE */] = t[221 /* ALIFE */] + item.number;
+        else if (item.sval === sv.potion_cure_critical) t[236 /* ACCW */] = t[236 /* ACCW */] + item.number;
+        else if (item.sval === sv.potion_cure_serious) t[237 /* ACSW */] = t[237 /* ACSW */] + item.number;
+        else if (item.sval === sv.potion_cure_light) t[238 /* ACLW */] = t[238 /* ACLW */] + item.number;
+        else if (item.sval === sv.potion_cure_poison) t[227 /* ACUREPOIS */] = t[227 /* ACUREPOIS */] + item.number;
+        else if (item.sval === sv.potion_resist_heat) t[249 /* ARESHEAT */] = t[249 /* ARESHEAT */] + item.number;
+        else if (item.sval === sv.potion_resist_cold) t[250 /* ARESCOLD */] = t[250 /* ARESCOLD */] + item.number;
+        else if (item.sval === sv.potion_resist_pois) t[251 /* ARESPOIS */] = t[251 /* ARESPOIS */] + item.number;
         else if (item.sval === sv.potion_inc_str) d.amtStatgain[0] += item.number;
         else if (item.sval === sv.potion_inc_int) d.amtStatgain[1] += item.number;
         else if (item.sval === sv.potion_inc_wis) d.amtStatgain[2] += item.number;
@@ -8261,61 +8273,61 @@ function borgNoticeInventory(c, ctx) {
         else if (item.sval === sv.potion_inc_all)
           for (let s = 0; s < STAT_MAX; s++) d.amtStatgain[s] += item.number;
         else if (item.sval === sv.potion_restore_life) t[126 /* HASFIXEXP */] = 1;
-        else if (item.sval === sv.potion_speed) t[218 /* ASPEED */] = t[218 /* ASPEED */] + item.number;
+        else if (item.sval === sv.potion_speed) t[223 /* ASPEED */] = t[223 /* ASPEED */] + item.number;
         break;
       case TV_SCROLL:
-        if (item.sval === sv.scroll_identify) t[217 /* AID */] = t[217 /* AID */] + item.number;
-        else if (item.sval === sv.scroll_recharging) t[227 /* ARECHARGE */] = t[227 /* ARECHARGE */] + item.number;
-        else if (item.sval === sv.scroll_phase_door) t[210 /* APHASE */] = t[210 /* APHASE */] + item.number;
-        else if (item.sval === sv.scroll_teleport) t[211 /* ATELEPORT */] = t[211 /* ATELEPORT */] + item.number;
+        if (item.sval === sv.scroll_identify) t[222 /* AID */] = t[222 /* AID */] + item.number;
+        else if (item.sval === sv.scroll_recharging) t[232 /* ARECHARGE */] = t[232 /* ARECHARGE */] + item.number;
+        else if (item.sval === sv.scroll_phase_door) t[215 /* APHASE */] = t[215 /* APHASE */] + item.number;
+        else if (item.sval === sv.scroll_teleport) t[216 /* ATELEPORT */] = t[216 /* ATELEPORT */] + item.number;
         else if (item.sval === sv.scroll_word_of_recall) t[38 /* RECALL */] = t[38 /* RECALL */] + item.number;
-        else if (item.sval === sv.scroll_enchant_armor) t[237 /* AENCH_ARM */] = t[237 /* AENCH_ARM */] + item.number;
-        else if (item.sval === sv.scroll_star_enchant_armor) t[238 /* AENCH_SARM */] = t[238 /* AENCH_SARM */] + item.number;
-        else if (item.sval === sv.scroll_enchant_weapon_to_hit) t[234 /* AENCH_TOH */] = t[234 /* AENCH_TOH */] + item.number;
-        else if (item.sval === sv.scroll_enchant_weapon_to_dam) t[235 /* AENCH_TOD */] = t[235 /* AENCH_TOD */] + item.number;
-        else if (item.sval === sv.scroll_star_enchant_weapon) t[236 /* AENCH_SWEP */] = t[236 /* AENCH_SWEP */] + item.number;
-        else if (item.sval === sv.scroll_protection_from_evil) t[229 /* APFE */] = t[229 /* APFE */] + item.number;
-        else if (item.sval === sv.scroll_rune_of_protection) t[230 /* AGLYPH */] = t[230 /* AGLYPH */] + item.number;
+        else if (item.sval === sv.scroll_enchant_armor) t[242 /* AENCH_ARM */] = t[242 /* AENCH_ARM */] + item.number;
+        else if (item.sval === sv.scroll_star_enchant_armor) t[243 /* AENCH_SARM */] = t[243 /* AENCH_SARM */] + item.number;
+        else if (item.sval === sv.scroll_enchant_weapon_to_hit) t[239 /* AENCH_TOH */] = t[239 /* AENCH_TOH */] + item.number;
+        else if (item.sval === sv.scroll_enchant_weapon_to_dam) t[240 /* AENCH_TOD */] = t[240 /* AENCH_TOD */] + item.number;
+        else if (item.sval === sv.scroll_star_enchant_weapon) t[241 /* AENCH_SWEP */] = t[241 /* AENCH_SWEP */] + item.number;
+        else if (item.sval === sv.scroll_protection_from_evil) t[234 /* APFE */] = t[234 /* APFE */] + item.number;
+        else if (item.sval === sv.scroll_rune_of_protection) t[235 /* AGLYPH */] = t[235 /* AGLYPH */] + item.number;
         else if (item.sval === sv.scroll_teleport_level) {
-          t[247 /* ATELEPORTLVL */] = t[247 /* ATELEPORTLVL */] + item.number;
-          t[211 /* ATELEPORT */] = t[211 /* ATELEPORT */] + 1;
-        } else if (item.sval === sv.scroll_mass_banishment) t[249 /* AMASSBAN */] = t[249 /* AMASSBAN */] + item.number;
+          t[252 /* ATELEPORTLVL */] = t[252 /* ATELEPORTLVL */] + item.number;
+          t[216 /* ATELEPORT */] = t[216 /* ATELEPORT */] + 1;
+        } else if (item.sval === sv.scroll_mass_banishment) t[254 /* AMASSBAN */] = t[254 /* AMASSBAN */] + item.number;
         break;
       case TV_ROD:
         noticeRod(c, item);
         break;
       case TV_WAND:
-        if (item.sval === sv.wand_teleport_away) t[221 /* ATPORTOTHER */] = t[221 /* ATPORTOTHER */] + item.pval;
+        if (item.sval === sv.wand_teleport_away) t[226 /* ATPORTOTHER */] = t[226 /* ATPORTOTHER */] + item.pval;
         if (item.sval === sv.wand_stinking_cloud && t[106 /* MAXDEPTH */] < 30)
-          t[257 /* GOOD_W_CHG */] = t[257 /* GOOD_W_CHG */] + item.pval;
+          t[262 /* GOOD_W_CHG */] = t[262 /* GOOD_W_CHG */] + item.pval;
         if (item.sval === sv.wand_magic_missile && t[106 /* MAXDEPTH */] < 30)
-          t[257 /* GOOD_W_CHG */] = t[257 /* GOOD_W_CHG */] + item.pval;
-        if (item.sval === sv.wand_annihilation) t[257 /* GOOD_W_CHG */] = t[257 /* GOOD_W_CHG */] + item.pval;
+          t[262 /* GOOD_W_CHG */] = t[262 /* GOOD_W_CHG */] + item.pval;
+        if (item.sval === sv.wand_annihilation) t[262 /* GOOD_W_CHG */] = t[262 /* GOOD_W_CHG */] + item.pval;
         break;
       case TV_STAFF:
-        if (item.sval === sv.staff_teleportation) t[212 /* AESCAPE */] = t[212 /* AESCAPE */] + item.number;
-        else if (item.sval === sv.staff_speed) t[218 /* ASPEED */] = t[218 /* ASPEED */] + item.pval;
-        else if (item.sval === sv.staff_healing) t[214 /* AHEAL */] = t[214 /* AHEAL */] + item.pval;
-        else if (item.sval === sv.staff_the_magi) t[219 /* ASTFMAGI */] = t[219 /* ASTFMAGI */] + item.pval;
-        else if (item.sval === sv.staff_destruction) t[220 /* ASTFDEST */] = t[220 /* ASTFDEST */] + item.pval;
-        else if (item.sval === sv.staff_power) t[256 /* GOOD_S_CHG */] = t[256 /* GOOD_S_CHG */] + item.number;
+        if (item.sval === sv.staff_teleportation) t[217 /* AESCAPE */] = t[217 /* AESCAPE */] + item.number;
+        else if (item.sval === sv.staff_speed) t[223 /* ASPEED */] = t[223 /* ASPEED */] + item.pval;
+        else if (item.sval === sv.staff_healing) t[219 /* AHEAL */] = t[219 /* AHEAL */] + item.pval;
+        else if (item.sval === sv.staff_the_magi) t[224 /* ASTFMAGI */] = t[224 /* ASTFMAGI */] + item.pval;
+        else if (item.sval === sv.staff_destruction) t[225 /* ASTFDEST */] = t[225 /* ASTFDEST */] + item.pval;
+        else if (item.sval === sv.staff_power) t[261 /* GOOD_S_CHG */] = t[261 /* GOOD_S_CHG */] + item.number;
         else if (item.sval === sv.staff_holiness) {
-          t[256 /* GOOD_S_CHG */] = t[256 /* GOOD_S_CHG */] + item.number;
-          t[214 /* AHEAL */] = t[214 /* AHEAL */] + item.pval;
+          t[261 /* GOOD_S_CHG */] = t[261 /* GOOD_S_CHG */] + item.number;
+          t[219 /* AHEAL */] = t[219 /* AHEAL */] + item.pval;
         }
         break;
       case TV_FLASK:
-        if (equip[SLOT_LIGHT]?.sval === sv.light_lantern) t[213 /* AFUEL */] = t[213 /* AFUEL */] + item.number;
+        if (equip[SLOT_LIGHT]?.sval === sv.light_lantern) t[218 /* AFUEL */] = t[218 /* AFUEL */] + item.number;
         break;
       case TV_LIGHT: {
         const light = equip[SLOT_LIGHT];
         if (item.sval === sv.light_torch && item.timeout >= 1 && light?.sval === sv.light_torch && present(light))
-          t[213 /* AFUEL */] = t[213 /* AFUEL */] + item.number;
+          t[218 /* AFUEL */] = t[218 /* AFUEL */] + item.number;
         break;
       }
       case TV_DIGGING:
         if (item.number > 0 && item.curses.length === 0 && t[63 /* DIG */] >= BORG_DIG)
-          t[255 /* ADIGGER */] = t[255 /* ADIGGER */] + item.number;
+          t[260 /* ADIGGER */] = t[260 /* ADIGGER */] + item.number;
         break;
       default:
         break;
@@ -8323,7 +8335,7 @@ function borgNoticeInventory(c, ctx) {
   }
   applySpellGrants(c);
   if (hasFlag2(equip[SLOT_LIGHT] ?? emptyItem(), "NO_FUEL") || c.cls === CLASS_NECROMANCER)
-    t[213 /* AFUEL */] = t[213 /* AFUEL */] + 1e3;
+    t[218 /* AFUEL */] = t[218 /* AFUEL */] + 1e3;
   if (t[10 /* CSTR */] < 18 + 100) d.needStatgain[0] = true;
   if (t[11 /* CINT */] < 18 + 100) d.needStatgain[1] = true;
   if (t[12 /* CWIS */] < 18 + 100) d.needStatgain[2] = true;
@@ -8342,7 +8354,7 @@ function noticeCurse(c, item, location) {
 }
 function noticeAmmo(c, item, location) {
   const { t } = c;
-  t[260 /* WEIGHT */] = t[260 /* WEIGHT */] + item.weight * item.number;
+  t[265 /* WEIGHT */] = t[265 /* WEIGHT */] + item.weight * item.number;
   t[151 /* AMMO_COUNT */] = t[151 /* AMMO_COUNT */] + item.number;
   if (item.tval !== t[152 /* AMMO_TVAL */]) return;
   t[155 /* AMISSILES */] = t[155 /* AMISSILES */] + item.number;
@@ -8353,7 +8365,7 @@ function noticeAmmo(c, item, location) {
   if (item.ego) t[156 /* AMISSILES_SPECIAL */] = t[156 /* AMISSILES_SPECIAL */] + item.number;
   if (perItemValue(item) <= 0 || t[154 /* AMMO_POWER */] < 3) return;
   if ((c.R.spells.equipsItem("act_firebrand") || c.R.spells.spellLegalFail("BRAND_AMMUNITION", 65)) && item.number >= 5 && !item.ego && !item.artifact && isIdent(item)) {
-    t[243 /* NEED_BRAND_WEAPON */] = t[243 /* NEED_BRAND_WEAPON */] + 20;
+    t[248 /* NEED_BRAND_WEAPON */] = t[248 /* NEED_BRAND_WEAPON */] + 20;
   }
 }
 function noticeFood(c, item) {
@@ -8376,17 +8388,17 @@ function noticeRod(c, item) {
   const sv = R2.svals;
   if (item.sval === sv.rod_recall) t[38 /* RECALL */] = t[38 /* RECALL */] + item.number * 100;
   else if (item.sval === sv.rod_detection) {
-    t[223 /* ADETTRAP */] = t[223 /* ADETTRAP */] + item.number * 100;
-    t[224 /* ADETDOOR */] = t[224 /* ADETDOOR */] + item.number * 100;
-    t[225 /* ADETEVIL */] = t[225 /* ADETEVIL */] + item.number * 100;
-  } else if (item.sval === sv.rod_illumination) t[228 /* ALITE */] = t[228 /* ALITE */] + item.number * 100;
-  else if (item.sval === sv.rod_speed) t[218 /* ASPEED */] = t[218 /* ASPEED */] + item.number * 100;
-  else if (item.sval === sv.rod_mapping) t[226 /* AMAGICMAP */] = t[226 /* AMAGICMAP */] + item.number * 100;
-  else if (item.sval === sv.rod_healing) t[214 /* AHEAL */] = t[214 /* AHEAL */] + item.number * 3;
+    t[228 /* ADETTRAP */] = t[228 /* ADETTRAP */] + item.number * 100;
+    t[229 /* ADETDOOR */] = t[229 /* ADETDOOR */] + item.number * 100;
+    t[230 /* ADETEVIL */] = t[230 /* ADETEVIL */] + item.number * 100;
+  } else if (item.sval === sv.rod_illumination) t[233 /* ALITE */] = t[233 /* ALITE */] + item.number * 100;
+  else if (item.sval === sv.rod_speed) t[223 /* ASPEED */] = t[223 /* ASPEED */] + item.number * 100;
+  else if (item.sval === sv.rod_mapping) t[231 /* AMAGICMAP */] = t[231 /* AMAGICMAP */] + item.number * 100;
+  else if (item.sval === sv.rod_healing) t[219 /* AHEAL */] = t[219 /* AHEAL */] + item.number * 3;
   else if (item.sval === sv.rod_light || item.sval === sv.rod_fire_bolt || item.sval === sv.rod_elec_bolt || item.sval === sv.rod_cold_bolt || item.sval === sv.rod_acid_bolt)
-    t[251 /* AROD1 */] = t[251 /* AROD1 */] + item.number;
+    t[256 /* AROD1 */] = t[256 /* AROD1 */] + item.number;
   else if (item.sval === sv.rod_drain_life || item.sval === sv.rod_fire_ball || item.sval === sv.rod_elec_ball || item.sval === sv.rod_cold_ball || item.sval === sv.rod_acid_ball)
-    t[252 /* AROD2 */] = t[252 /* AROD2 */] + item.number;
+    t[257 /* AROD2 */] = t[257 /* AROD2 */] + item.number;
 }
 function creditHas(c, item) {
   const { d, R: R2 } = c;
@@ -8417,81 +8429,81 @@ function applySpellGrants(c) {
   const fail = (sp, f) => s.spellLegalFail(sp, f);
   const eq = (a) => s.equipsItem(a);
   if (fail("REMOVE_HUNGER", 80) || fail("HERBAL_CURING", 80)) t[39 /* FOOD */] = t[39 /* FOOD */] + 1e3;
-  if (legal("IDENTIFY_RUNE")) t[217 /* AID */] = t[217 /* AID */] + 1e3;
-  if (legal("FIND_TRAPS_DOORS_STAIRS") || legal("DETECTION")) t[223 /* ADETTRAP */] = 1e3;
+  if (legal("IDENTIFY_RUNE")) t[222 /* AID */] = t[222 /* AID */] + 1e3;
+  if (legal("FIND_TRAPS_DOORS_STAIRS") || legal("DETECTION")) t[228 /* ADETTRAP */] = 1e3;
   if (legal("REVEAL_MONSTERS") || legal("DETECT_LIFE") || legal("DETECT_EVIL") || legal("READ_MINDS") || legal("DETECT_MONSTERS") || legal("SEEK_BATTLE"))
-    t[225 /* ADETEVIL */] = 1e3;
+    t[230 /* ADETEVIL */] = 1e3;
   if (legal("DETECTION") || eq("act_enlightenment") || eq("act_clairvoyance")) {
-    t[224 /* ADETDOOR */] = 1e3;
-    t[223 /* ADETTRAP */] = 1e3;
-    t[225 /* ADETEVIL */] = 1e3;
+    t[229 /* ADETDOOR */] = 1e3;
+    t[228 /* ADETTRAP */] = 1e3;
+    t[230 /* ADETEVIL */] = 1e3;
   }
-  if (legal("SENSE_INVISIBLE")) t[259 /* DINV */] = 1;
+  if (legal("SENSE_INVISIBLE")) t[264 /* DINV */] = 1;
   if (legal("SENSE_SURROUNDINGS") || eq("act_detect_all") || eq("act_mapping")) {
-    t[224 /* ADETDOOR */] = 1e3;
-    t[223 /* ADETTRAP */] = 1e3;
-    t[226 /* AMAGICMAP */] = 1e3;
+    t[229 /* ADETDOOR */] = 1e3;
+    t[228 /* ADETTRAP */] = 1e3;
+    t[231 /* AMAGICMAP */] = 1e3;
   }
   if (legal("LIGHT_ROOM") || eq("act_light") || eq("act_illumination") || legal("CALL_LIGHT"))
-    t[228 /* ALITE */] = t[228 /* ALITE */] + 1e3;
+    t[233 /* ALITE */] = t[233 /* ALITE */] + 1e3;
   if (legal("PROTECTION_FROM_EVIL") || eq("act_protevil") || eq("act_staff_holy"))
-    t[229 /* APFE */] = t[229 /* APFE */] + 1e3;
-  if (legal("GLYPH_OF_WARDING") || eq("act_glyph")) t[230 /* AGLYPH */] = t[230 /* AGLYPH */] + 1e3;
+    t[234 /* APFE */] = t[234 /* APFE */] + 1e3;
+  if (legal("GLYPH_OF_WARDING") || eq("act_glyph")) t[235 /* AGLYPH */] = t[235 /* AGLYPH */] + 1e3;
   if (legal("FIND_TRAPS_DOORS_STAIRS")) {
-    t[224 /* ADETDOOR */] = 1e3;
-    t[223 /* ADETTRAP */] = 1e3;
+    t[229 /* ADETDOOR */] = 1e3;
+    t[228 /* ADETTRAP */] = 1e3;
   }
   if (fail("ENCHANT_WEAPON", 65) || eq("act_enchant_weapon")) {
-    t[234 /* AENCH_TOH */] = t[234 /* AENCH_TOH */] + 1e3;
-    t[235 /* AENCH_TOD */] = t[235 /* AENCH_TOD */] + 1e3;
-    t[236 /* AENCH_SWEP */] = t[236 /* AENCH_SWEP */] + 1e3;
+    t[239 /* AENCH_TOH */] = t[239 /* AENCH_TOH */] + 1e3;
+    t[240 /* AENCH_TOD */] = t[240 /* AENCH_TOD */] + 1e3;
+    t[241 /* AENCH_SWEP */] = t[241 /* AENCH_SWEP */] + 1e3;
   }
-  if (eq("act_enchant_tohit")) t[234 /* AENCH_TOH */] = t[234 /* AENCH_TOH */] + 1e3;
-  if (eq("act_enchant_todam")) t[235 /* AENCH_TOD */] = t[235 /* AENCH_TOD */] + 1e3;
-  if (eq("act_firebrand") || fail("BRAND_AMMUNITION", 65)) t[239 /* ABRAND */] = t[239 /* ABRAND */] + 1e3;
+  if (eq("act_enchant_tohit")) t[239 /* AENCH_TOH */] = t[239 /* AENCH_TOH */] + 1e3;
+  if (eq("act_enchant_todam")) t[240 /* AENCH_TOD */] = t[240 /* AENCH_TOD */] + 1e3;
+  if (eq("act_firebrand") || fail("BRAND_AMMUNITION", 65)) t[244 /* ABRAND */] = t[244 /* ABRAND */] + 1e3;
   if (fail("ENCHANT_ARMOUR", 65) || eq("act_enchant_armor") || eq("act_enchant_armor2")) {
-    t[237 /* AENCH_ARM */] = t[237 /* AENCH_ARM */] + 1e3;
-    t[238 /* AENCH_SARM */] = t[238 /* AENCH_SARM */] + 1e3;
+    t[242 /* AENCH_ARM */] = t[242 /* AENCH_ARM */] + 1e3;
+    t[243 /* AENCH_SARM */] = t[243 /* AENCH_SARM */] + 1e3;
   }
   if (fail("TURN_STONE_TO_MUD", 40) || eq("act_stone_to_mud") || s.equipsRing(c.R.svals.ring_digging ?? -999))
-    t[255 /* ADIGGER */] = t[255 /* ADIGGER */] + 1;
+    t[260 /* ADIGGER */] = t[260 /* ADIGGER */] + 1;
   if (fail("WORD_OF_RECALL", 40) || t[105 /* CDEPTH */] === 100 && legal("WORD_OF_RECALL"))
     t[38 /* RECALL */] = t[38 /* RECALL */] + 1e3;
   if (eq("act_recall")) t[38 /* RECALL */] = t[38 /* RECALL */] + 1;
-  if (fail("TELEPORT_LEVEL", 20)) t[247 /* ATELEPORTLVL */] = t[247 /* ATELEPORTLVL */] + 1e3;
-  if (fail("PHASE_DOOR", 3)) t[210 /* APHASE */] = t[210 /* APHASE */] + 1e3;
-  if (eq("act_tele_phase")) t[210 /* APHASE */] = t[210 /* APHASE */] + 1;
+  if (fail("TELEPORT_LEVEL", 20)) t[252 /* ATELEPORTLVL */] = t[252 /* ATELEPORTLVL */] + 1e3;
+  if (fail("PHASE_DOOR", 3)) t[215 /* APHASE */] = t[215 /* APHASE */] + 1e3;
+  if (eq("act_tele_phase")) t[215 /* APHASE */] = t[215 /* APHASE */] + 1;
   if (fail("TELEPORT_SELF", 1) || fail("PORTAL", 1) || fail("SHADOW_SHIFT", 1) || fail("DIMENSION_DOOR", 1))
-    t[211 /* ATELEPORT */] = t[211 /* ATELEPORT */] + 1e3;
+    t[216 /* ATELEPORT */] = t[216 /* ATELEPORT */] + 1e3;
   if (eq("act_tele_long")) {
-    t[212 /* AESCAPE */] = t[212 /* AESCAPE */] + 1;
-    t[211 /* ATELEPORT */] = t[211 /* ATELEPORT */] + 1;
+    t[217 /* AESCAPE */] = t[217 /* AESCAPE */] + 1;
+    t[216 /* ATELEPORT */] = t[216 /* ATELEPORT */] + 1;
   }
-  if (fail("TELEPORT_OTHER", 40)) t[221 /* ATPORTOTHER */] = t[221 /* ATPORTOTHER */] + 1e3;
-  if (legal("HOLY_WORD")) t[248 /* AHWORD */] = t[248 /* AHWORD */] + 1e3;
+  if (fail("TELEPORT_OTHER", 40)) t[226 /* ATPORTOTHER */] = t[226 /* ATPORTOTHER */] + 1e3;
+  if (legal("HOLY_WORD")) t[253 /* AHWORD */] = t[253 /* AHWORD */] + 1e3;
   if (legal("HASTE_SELF") || eq("act_haste") || eq("act_haste1") || eq("act_haste2"))
-    t[218 /* ASPEED */] = t[218 /* ASPEED */] + 1e3;
-  if (eq("act_cure_light")) t[233 /* ACLW */] = t[233 /* ACLW */] + 1e3;
-  if (eq("act_cure_serious")) t[232 /* ACSW */] = t[232 /* ACSW */] + 1e3;
-  if (eq("act_cure_critical")) t[231 /* ACCW */] = t[231 /* ACCW */] + 1e3;
+    t[223 /* ASPEED */] = t[223 /* ASPEED */] + 1e3;
+  if (eq("act_cure_light")) t[238 /* ACLW */] = t[238 /* ACLW */] + 1e3;
+  if (eq("act_cure_serious")) t[237 /* ACSW */] = t[237 /* ACSW */] + 1e3;
+  if (eq("act_cure_critical")) t[236 /* ACCW */] = t[236 /* ACCW */] + 1e3;
   if (eq("act_cure_full") || eq("act_cure_full2") || eq("act_cure_nonorlybig") || eq("act_heal1") || eq("act_heal2") || eq("act_heal3") || legal("HEALING"))
-    t[214 /* AHEAL */] = t[214 /* AHEAL */] + 1e3;
+    t[219 /* AHEAL */] = t[219 /* AHEAL */] + 1e3;
   if (eq("act_cure_nonorlybig") || eq("act_restore_exp") || eq("act_restore_st_lev") || eq("act_restore_life"))
     t[126 /* HASFIXEXP */] = 1;
   if (legal("REMEMBRANCE") || eq("act_cure_nonorlybig") || eq("act_restore_exp") || eq("act_restore_st_lev") || eq("act_restore_life"))
     t[85 /* HLIFE */] = 1;
-  if (eq("act_recharge") || legal("RECHARGING")) t[227 /* ARECHARGE */] = t[227 /* ARECHARGE */] + 1e3;
+  if (eq("act_recharge") || legal("RECHARGING")) t[232 /* ARECHARGE */] = t[232 /* ARECHARGE */] + 1e3;
 }
 function finishNotice(c) {
   const { t, R: R2 } = c;
-  t[261 /* CARRY */] = BORG_ADJ_STR_WGT[t[15 /* STR_INDEX */]] * 100;
-  t[264 /* PREP_BIG_FIGHT */] = 0;
+  t[266 /* CARRY */] = BORG_ADJ_STR_WGT[t[15 /* STR_INDEX */]] * 100;
+  t[269 /* PREP_BIG_FIGHT */] = 0;
   if (t[106 /* MAXDEPTH */] >= 99) {
     let totalBigHeal = 0;
-    totalBigHeal += t[215 /* AEZHEAL */] + t[216 /* ALIFE */];
+    totalBigHeal += t[220 /* AEZHEAL */] + t[221 /* ALIFE */];
     totalBigHeal += R2.home.numHealTrue + R2.home.numEzhealTrue + R2.home.numLifeTrue;
-    if (totalBigHeal < 30 || R2.home.numSpeed + t[218 /* ASPEED */] < 15)
-      t[264 /* PREP_BIG_FIGHT */] = 1;
+    if (totalBigHeal < 30 || R2.home.numSpeed + t[223 /* ASPEED */] < 15)
+      t[269 /* PREP_BIG_FIGHT */] = 1;
   }
 }
 var TV_DIGGING = 6;
@@ -9075,7 +9087,7 @@ function powerHomeAux2(ctx, c) {
   }
   value += c.num_artifact * 500;
   value += c.num_ego * 5e3;
-  if (c.home_un_id) value += (c.home_un_id - st(ctx, 217 /* AID */)) * 1005;
+  if (c.home_un_id) value += (c.home_un_id - st(ctx, 222 /* AID */)) * 1005;
   return value;
 }
 function borgPowerHomeFrom(ctx, c) {
@@ -9100,7 +9112,7 @@ function borgPrepared(ctx, depth, opts = {}) {
   if (depth >= R2.cfg.noDeeper) return `No deeper ${R2.cfg.noDeeper}.`;
   if (t[107 /* KING */]) return null;
   if (!t[105 /* CDEPTH */]) return null;
-  if (depth >= 82 && R2.home.numEzheal + R2.home.numLife < 10 && t[215 /* AEZHEAL */] + t[216 /* ALIFE */] < 10) {
+  if (depth >= 82 && R2.home.numEzheal + R2.home.numLife < 10 && t[220 /* AEZHEAL */] + t[221 /* ALIFE */] < 10) {
     return `Scumming *Heal* potions (${10 - R2.home.numEzheal} to go).`;
   }
   if (depth >= 82 && t[106 /* MAXDEPTH */] >= 97) {
@@ -9109,9 +9121,9 @@ function borgPrepared(ctx, depth, opts = {}) {
       R2.home.numEzhealTrue = home.num_ezheal;
       R2.home.numLifeTrue = home.num_life;
     }
-    const heals = R2.home.numEzhealTrue + t[215 /* AEZHEAL */] + R2.home.numLifeTrue + t[216 /* ALIFE */];
+    const heals = R2.home.numEzhealTrue + t[220 /* AEZHEAL */] + R2.home.numLifeTrue + t[221 /* ALIFE */];
     if (heals < 30) return `Scumming *Heal* potions (${30 - heals} to go).`;
-    if (t[215 /* AEZHEAL */] + t[216 /* ALIFE */] < 30 && heals >= 30 && R2.home.numEzhealTrue >= 1 && t[106 /* MAXDEPTH */] >= 99) {
+    if (t[220 /* AEZHEAL */] + t[221 /* ALIFE */] < 30 && heals >= 30 && R2.home.numEzhealTrue >= 1 && t[106 /* MAXDEPTH */] >= 99) {
       return `Collect from house (${R2.home.numEzhealTrue + R2.home.numLifeTrue} potions).`;
     }
   }
@@ -9130,7 +9142,7 @@ function borgPreparedAux(t, d, R2, depth) {
   if (t[26 /* LIGHT */] < 1) return "1 Lite";
   if (t[39 /* FOOD */] < 5) return "5 Food";
   if (depth <= 1) return null;
-  if (t[213 /* AFUEL */] < 5 && !t[26 /* LIGHT */]) return "5 Fuel";
+  if (t[218 /* AFUEL */] < 5 && !t[26 /* LIGHT */]) return "5 Fuel";
   if (!risky) {
     if (t[28 /* MAXHP */] < 30) return "30 hp";
   }
@@ -9166,7 +9178,7 @@ function borgPreparedAux(t, d, R2, depth) {
         break;
     }
   }
-  if (t[36 /* MAXCLEVEL */] < 30 && t[233 /* ACLW */] + t[232 /* ACSW */] + t[231 /* ACCW */] < 2)
+  if (t[36 /* MAXCLEVEL */] < 30 && t[238 /* ACLW */] + t[237 /* ACSW */] + t[236 /* ACCW */] < 2)
     return "2 cure";
   if (depth <= 4) return null;
   if (!risky && t[105 /* CDEPTH */]) {
@@ -9200,12 +9212,12 @@ function borgPreparedAux(t, d, R2, depth) {
         break;
     }
   }
-  if (t[36 /* MAXCLEVEL */] < 30 && t[233 /* ACLW */] + t[232 /* ACSW */] + t[231 /* ACCW */] < 2)
+  if (t[36 /* MAXCLEVEL */] < 30 && t[238 /* ACLW */] + t[237 /* ACSW */] + t[236 /* ACCW */] < 2)
     return "2 cures (clw + csw + ccw)";
   if (t[38 /* RECALL */] < 1) return "1 recall";
   if (depth <= 9) return null;
   if (t[26 /* LIGHT */] < 2 && cls !== CLASS_NECROMANCER) return "2 light radius";
-  if (t[211 /* ATELEPORT */] + t[212 /* AESCAPE */] < 2) return "2 tele + teleport staffs";
+  if (t[216 /* ATELEPORT */] + t[217 /* AESCAPE */] < 2) return "2 tele + teleport staffs";
   if (!risky) {
     switch (cls) {
       case CLASS_WARRIOR:
@@ -9226,8 +9238,8 @@ function borgPreparedAux(t, d, R2, depth) {
         break;
     }
   }
-  if (t[36 /* MAXCLEVEL */] < 30 && t[231 /* ACCW */] < 3) return "ccw < 3";
-  if (!t[51 /* SINV */] && !t[259 /* DINV */] && !t[37 /* ESP */]) return "See Invis : ESP";
+  if (t[36 /* MAXCLEVEL */] < 30 && t[236 /* ACCW */] < 3) return "ccw < 3";
+  if (!t[51 /* SINV */] && !t[264 /* DINV */] && !t[37 /* ESP */]) return "See Invis : ESP";
   if (depth <= 19) return null;
   if (!t[86 /* FRACT */]) return "free action";
   if (depth <= 20) return null;
@@ -9277,8 +9289,8 @@ function borgPreparedAux(t, d, R2, depth) {
   if (!t[88 /* SRCOLD */]) return "resist cold";
   if (!t[89 /* SRELEC */]) return "resist elec";
   if (!t[90 /* SRACID */]) return "resist acid";
-  if (t[211 /* ATELEPORT */] + t[212 /* AESCAPE */] < 6) return "6 tell + telep staffs";
-  if (t[36 /* MAXCLEVEL */] < 30 && t[231 /* ACCW */] + t[232 /* ACSW */] < 10) return "10 ccw + csw";
+  if (t[216 /* ATELEPORT */] + t[217 /* AESCAPE */] < 6) return "6 tell + telep staffs";
+  if (t[36 /* MAXCLEVEL */] < 30 && t[236 /* ACCW */] + t[237 /* ACSW */] < 10) return "10 ccw + csw";
   if (depth <= 33) return null;
   if (t[36 /* MAXCLEVEL */] < 40 && !risky) return "level 40";
   if (depth <= 39) return null;
@@ -9290,7 +9302,7 @@ function borgPreparedAux(t, d, R2, depth) {
   if (t[4 /* CON */] < 16) return "con < 16";
   if (depth <= 45) return null;
   if (t[44 /* SPEED */] < 115) return "+5 speed";
-  if (t[214 /* AHEAL */] < 1 && t[215 /* AEZHEAL */] < 1) return "1 heal";
+  if (t[219 /* AHEAL */] < 1 && t[220 /* AEZHEAL */] < 1) return "1 heal";
   if (!risky && t[28 /* MAXHP */] < 500) return "HP 500";
   if (t[0 /* STR */] < 18 + 40) return "str < 18(40)";
   if (spellStat !== -1 && t[0 /* STR */ + spellStat] < 18 + 100)
@@ -9299,7 +9311,7 @@ function borgPreparedAux(t, d, R2, depth) {
   if (t[4 /* CON */] < 18 + 60) return "con < 18 (60)";
   if (!t[103 /* SHLIFE */] && t[36 /* MAXCLEVEL */] < 50) return "hold life";
   if (depth <= 55) return null;
-  if (t[214 /* AHEAL */] < 2 && t[215 /* AEZHEAL */] < 1) return "2 heal + *heal*";
+  if (t[219 /* AHEAL */] < 2 && t[220 /* AEZHEAL */] < 1) return "2 heal + *heal*";
   if (!t[95 /* SRBLIND */]) return "resist blind";
   if (!t[37 /* ESP */]) return "ESP";
   if (depth <= 59) return null;
@@ -9314,8 +9326,8 @@ function borgPreparedAux(t, d, R2, depth) {
     if (t[31 /* MAXSP */] > 100 && has(d, "potion_restore_mana") < 15)
       return "10 restore mana";
     if (has(d, "potion_healing") < 5) return "5 Heal";
-    if (t[215 /* AEZHEAL */] + t[216 /* ALIFE */] < 15) return "15 *heal* or life";
-    if (t[218 /* ASPEED */] < 10) return "10 speed potions";
+    if (t[220 /* AEZHEAL */] + t[221 /* ALIFE */] < 15) return "15 *heal* or life";
+    if (t[223 /* ASPEED */] < 10) return "10 speed potions";
   }
   if (depth <= 127) return null;
   return null;
@@ -9327,34 +9339,34 @@ function borgRestock(ctx, depth, opts = {}) {
   const cls = t[25 /* CLASS */];
   if (ctx.world.self.readyMorgoth === -1) ctx.world.self.readyMorgoth = 0;
   if (t[26 /* LIGHT */] < 1) return "restock light radius < 1";
-  if (t[213 /* AFUEL */] < 1 && !t[26 /* LIGHT */]) return "restock fuel";
+  if (t[218 /* AFUEL */] < 1 && !t[26 /* LIGHT */]) return "restock fuel";
   if (depth <= 1) return null;
-  if (t[213 /* AFUEL */] < 2 && !t[26 /* LIGHT */]) return "restock fuel < 2";
+  if (t[218 /* AFUEL */] < 2 && !t[26 /* LIGHT */]) return "restock fuel < 2";
   if (t[39 /* FOOD */] < 3) return "restock food < 3";
   if (depth <= 3) return null;
   if (depth <= 5) return null;
-  if (t[210 /* APHASE */] < 1) return "restock phase door";
-  if (t[36 /* MAXCLEVEL */] < 30 && t[233 /* ACLW */] + t[232 /* ACSW */] + t[231 /* ACCW */] < 1)
+  if (t[215 /* APHASE */] < 1) return "restock phase door";
+  if (t[36 /* MAXCLEVEL */] < 30 && t[238 /* ACLW */] + t[237 /* ACSW */] + t[236 /* ACCW */] < 1)
     return "restock clw+csw+ccw";
   if (depth <= 9) return null;
   if (t[26 /* LIGHT */] < 2 && cls !== CLASS_NECROMANCER) return "2 light radius";
-  if (t[36 /* MAXCLEVEL */] < 30 && t[233 /* ACLW */] + t[232 /* ACSW */] + t[231 /* ACCW */] < 2)
+  if (t[36 /* MAXCLEVEL */] < 30 && t[238 /* ACLW */] + t[237 /* ACSW */] + t[236 /* ACCW */] < 2)
     return "restock clw + csw + ccw ";
-  if (t[211 /* ATELEPORT */] + t[212 /* AESCAPE */] < 2) return "restock tele + tele staff < 2";
+  if (t[216 /* ATELEPORT */] + t[217 /* AESCAPE */] < 2) return "restock tele + tele staff < 2";
   if (depth <= 19) return null;
-  if (t[36 /* MAXCLEVEL */] < 30 && t[232 /* ACSW */] + t[231 /* ACCW */] < 4)
+  if (t[36 /* MAXCLEVEL */] < 30 && t[237 /* ACSW */] + t[236 /* ACCW */] < 4)
     return "restock csw + ccw < 4";
-  if (t[211 /* ATELEPORT */] + t[212 /* AESCAPE */] < 4)
+  if (t[216 /* ATELEPORT */] + t[217 /* AESCAPE */] < 4)
     return "restock 4 > teleport + teleport staff ";
   if (depth <= 35) return null;
-  if (t[211 /* ATELEPORT */] + t[247 /* ATELEPORTLVL */] < 2)
+  if (t[216 /* ATELEPORT */] + t[252 /* ATELEPORTLVL */] < 2)
     return "restock teleport + teleport level scrolls";
   if (depth <= 45) return null;
   if (depth <= 64) return null;
-  if (t[214 /* AHEAL */] + has(d, "rod_healing") + t[215 /* AEZHEAL */] < 1)
+  if (t[219 /* AHEAL */] + has(d, "rod_healing") + t[220 /* AEZHEAL */] < 1)
     return "restock heal";
   if (depth <= 99) return null;
-  if (ctx.world.clock - getFightState(ctx.world).began < 10 && t[215 /* AEZHEAL */] < 15)
+  if (ctx.world.clock - getFightState(ctx.world).began < 10 && t[220 /* AEZHEAL */] < 15)
     return "restock *heal*";
   void R2;
   return null;
@@ -9420,10 +9432,16 @@ function powerEquipment(t, _d, R2, equip, cls) {
   if (t[196 /* WS_DEMON */] && !t[202 /* WK_DEMON */]) value += Math.trunc(dam * 3 / 2);
   if (t[200 /* WS_DRAGON */] && !t[203 /* WK_DRAGON */]) value += Math.trunc(dam * 6 / 2);
   if (t[199 /* WS_GIANT */]) value += Math.trunc(dam * 4 / 2);
-  if (t[205 /* WB_ACID */]) value += Math.trunc(dam * 4 / 2);
-  if (t[206 /* WB_ELEC */]) value += Math.trunc(dam * 5 / 2);
-  if (t[207 /* WB_FIRE */]) value += Math.trunc(dam * 3 / 2);
-  if (t[208 /* WB_COLD */]) value += Math.trunc(dam * 3 / 2);
+  if (t[205 /* WB_ACID2 */]) value += Math.trunc(dam * 4 / 2);
+  if (t[206 /* WB_ELEC2 */]) value += Math.trunc(dam * 5 / 2);
+  if (t[207 /* WB_FIRE2 */]) value += Math.trunc(dam * 4 / 2);
+  if (t[208 /* WB_COLD2 */]) value += Math.trunc(dam * 4 / 2);
+  if (t[209 /* WB_POIS2 */]) value += Math.trunc(dam * 6 / 2);
+  if (t[210 /* WB_ACID */]) value += Math.trunc(dam * 5 / 2);
+  if (t[211 /* WB_ELEC */]) value += Math.trunc(dam * 6 / 2);
+  if (t[212 /* WB_FIRE */]) value += Math.trunc(dam * 5 / 2);
+  if (t[213 /* WB_COLD */]) value += Math.trunc(dam * 5 / 2);
+  if (t[214 /* WB_POIS */]) value += Math.trunc(dam * 7 / 2);
   if (t[197 /* WS_ORC */]) value += Math.trunc(dam * 1 / 2);
   if (t[198 /* WS_TROLL */]) value += Math.trunc(dam * 2 / 2);
   if (t[197 /* WS_ORC */] && !t[194 /* WS_EVIL */]) value += Math.trunc(dam * 1 / 2);
@@ -9501,7 +9519,7 @@ function powerEquipment(t, _d, R2, equip, cls) {
   } else if (t[49 /* FEATH */]) value += 50;
   if (t[26 /* LIGHT */]) value += 2e3;
   if (t[37 /* ESP */] && t[51 /* SINV */]) value += 500;
-  if (!t[259 /* DINV */] && t[51 /* SINV */]) value += 5e3;
+  if (!t[264 /* DINV */] && t[51 /* SINV */]) value += 5e3;
   if (t[86 /* FRACT */]) value += 1e4;
   if (t[36 /* MAXCLEVEL */] < 50) {
     if (t[85 /* HLIFE */]) value += 2e3;
@@ -9598,8 +9616,8 @@ function powerEquipment(t, _d, R2, equip, cls) {
   if (t[173 /* CRSTWEP */]) value -= 1e5;
   if (t[185 /* CRSAIRSWING */]) value -= 1e4;
   if (t[192 /* CRSUNKNO */]) value -= 9999999;
-  value += 3e3 * t[258 /* MULTIPLE_BONUSES */];
-  value += 1e4 * t[253 /* WORN_NEED_ID */];
+  value += 3e3 * t[263 /* MULTIPLE_BONUSES */];
+  value += 1e4 * t[258 /* WORN_NEED_ID */];
   value += activationReward(ctx_activation(), t, cls);
   if (t[15 /* STR_INDEX */] < 15) {
     if (wgt(equip[SLOT_BODY2]) > 200) value -= (wgt(equip[SLOT_BODY2]) - 200) * 15;
@@ -9662,8 +9680,8 @@ function powerInventory(ctx, t, d, R2, equip, cls) {
   let value = 0;
   let k = 0;
   const munchGate = cfg.munchkinStart && t[36 /* MAXCLEVEL */] < cfg.munchkinLevel;
-  for (k = 0; k < 6 && k < t[213 /* AFUEL */]; k++) value += 6e4;
-  if (t[0 /* STR */] >= 15) for (; k < 10 && k < t[213 /* AFUEL */]; k++) value += 6e3 - k * 100;
+  for (k = 0; k < 6 && k < t[218 /* AFUEL */]; k++) value += 6e4;
+  if (t[0 /* STR */] >= 15) for (; k < 10 && k < t[218 /* AFUEL */]; k++) value += 6e3 - k * 100;
   if ((t[109 /* ISHUNGRY */] || t[108 /* ISWEAK */]) && t[39 /* FOOD */]) value += 1e5;
   for (k = 0; k < 7 && k < t[39 /* FOOD */]; k++) value += 5e4;
   if (t[0 /* STR */] >= 15) for (; k < 10 && k < t[39 /* FOOD */]; k++) value += 200;
@@ -9671,46 +9689,46 @@ function powerInventory(ctx, t, d, R2, equip, cls) {
     for (k = 0; k < 15 && k < t[39 /* FOOD */]; k++) value += 700;
   for (k = 0; k < 7 && k < t[40 /* FOOD_HI */]; k++) value += 52;
   for (k = 0; k < 15 && k < t[41 /* FOOD_LO */]; k++) value -= 2;
-  if ((t[116 /* ISCUT */] || t[115 /* ISPOISONED */]) && t[231 /* ACCW */]) value += 1e5;
-  if ((t[116 /* ISCUT */] || t[115 /* ISPOISONED */]) && t[214 /* AHEAL */]) value += 5e4;
-  if ((t[116 /* ISCUT */] || t[115 /* ISPOISONED */]) && t[232 /* ACSW */])
-    for (k = 0; k < 5 && k < t[232 /* ACSW */]; k++) value += 25e3;
-  if (t[115 /* ISPOISONED */] && t[222 /* ACUREPOIS */]) value += 15e3;
-  if (!t[68 /* IPOIS */] && t[222 /* ACUREPOIS */] <= 20) {
-    if (!munchGate) for (; k < 4 && k < t[246 /* ARESPOIS */]; k++) value += 300;
+  if ((t[116 /* ISCUT */] || t[115 /* ISPOISONED */]) && t[236 /* ACCW */]) value += 1e5;
+  if ((t[116 /* ISCUT */] || t[115 /* ISPOISONED */]) && t[219 /* AHEAL */]) value += 5e4;
+  if ((t[116 /* ISCUT */] || t[115 /* ISPOISONED */]) && t[237 /* ACSW */])
+    for (k = 0; k < 5 && k < t[237 /* ACSW */]; k++) value += 25e3;
+  if (t[115 /* ISPOISONED */] && t[227 /* ACUREPOIS */]) value += 15e3;
+  if (!t[68 /* IPOIS */] && t[227 /* ACUREPOIS */] <= 20) {
+    if (!munchGate) for (; k < 4 && k < t[251 /* ARESPOIS */]; k++) value += 300;
   }
   if (cls === CLASS_WARRIOR && t[106 /* MAXDEPTH */] > 20) {
     k = 0;
     if (!munchGate) {
-      if (!t[64 /* IFIRE */]) for (; k < 4 && k < t[244 /* ARESHEAT */]; k++) value += 500;
+      if (!t[64 /* IFIRE */]) for (; k < 4 && k < t[249 /* ARESHEAT */]; k++) value += 500;
       k = 0;
-      if (!t[66 /* ICOLD */]) for (; k < 4 && k < t[245 /* ARESCOLD */]; k++) value += 500;
-      if (!t[68 /* IPOIS */]) for (; k < 4 && k < t[246 /* ARESPOIS */]; k++) value += 500;
+      if (!t[66 /* ICOLD */]) for (; k < 4 && k < t[250 /* ARESCOLD */]; k++) value += 500;
+      if (!t[68 /* IPOIS */]) for (; k < 4 && k < t[251 /* ARESPOIS */]; k++) value += 500;
     }
   }
   k = 0;
   if (t[35 /* CLEVEL */] >= 10) {
-    for (; k < 5 && k < t[217 /* AID */]; k++) value += 6e3;
-    if (t[0 /* STR */] >= 15) for (; k < 15 && k < t[217 /* AID */]; k++) value += 600;
+    for (; k < 5 && k < t[222 /* AID */]; k++) value += 6e3;
+    if (t[0 /* STR */] >= 15) for (; k < 15 && k < t[222 /* AID */]; k++) value += 600;
   }
-  if (t[254 /* ALL_NEED_ID */]) {
-    for (k = 0; k < t[254 /* ALL_NEED_ID */] && k < t[217 /* AID */]; k++) value += 6e3;
+  if (t[259 /* ALL_NEED_ID */]) {
+    for (k = 0; k < t[259 /* ALL_NEED_ID */] && k < t[222 /* AID */]; k++) value += 6e3;
   }
   k = 0;
   if (!munchGate) {
-    for (; k < 10 && k < t[229 /* APFE */]; k++) value += 1e4;
-    for (; k < 25 && k < t[229 /* APFE */]; k++) value += 2e3;
+    for (; k < 10 && k < t[234 /* APFE */]; k++) value += 1e4;
+    for (; k < 25 && k < t[234 /* APFE */]; k++) value += 2e3;
   }
   k = 0;
-  for (; k < 10 && k < t[230 /* AGLYPH */]; k++) value += 1e4;
-  for (; k < 25 && k < t[230 /* AGLYPH */]; k++) value += 2e3;
+  for (; k < 10 && k < t[235 /* AGLYPH */]; k++) value += 1e4;
+  for (; k < 25 && k < t[235 /* AGLYPH */]; k++) value += 2e3;
   if (t[106 /* MAXDEPTH */] >= 100) {
     k = 0;
-    for (; k < 10 && k < t[230 /* AGLYPH */]; k++) value += 2500;
-    for (; k < 75 && k < t[230 /* AGLYPH */]; k++) value += 2500;
+    for (; k < 10 && k < t[235 /* AGLYPH */]; k++) value += 2500;
+    for (; k < 75 && k < t[235 /* AGLYPH */]; k++) value += 2500;
   }
   if (t[106 /* MAXDEPTH */] >= 100) {
-    for (k = 0; k < 99 && k < t[249 /* AMASSBAN */]; k++) value += 2500;
+    for (k = 0; k < 99 && k < t[254 /* AMASSBAN */]; k++) value += 2500;
   }
   if (t[35 /* CLEVEL */] > 7 && !munchGate) {
     k = 0;
@@ -9719,40 +9737,40 @@ function powerInventory(ctx, t, d, R2, equip, cls) {
     if (t[106 /* MAXDEPTH */] >= 50 && has(d, "rod_recall")) value += 12e3;
   }
   k = 1;
-  if (t[210 /* APHASE */]) value += 5e4;
+  if (t[215 /* APHASE */]) value += 5e4;
   if (!munchGate) {
-    for (; k < 8 && k < t[210 /* APHASE */]; k++) value += 500;
-    if (t[0 /* STR */] >= 15) for (; k < 15 && k < t[210 /* APHASE */]; k++) value += 500;
+    for (; k < 8 && k < t[215 /* APHASE */]; k++) value += 500;
+    if (t[0 /* STR */] >= 15) for (; k < 15 && k < t[215 /* APHASE */]; k++) value += 500;
   }
   k = 0;
   if (!munchGate) {
-    for (; k < 2 && k < t[212 /* AESCAPE */]; k++) value += 1e4;
+    for (; k < 2 && k < t[217 /* AESCAPE */]; k++) value += 1e4;
     if (t[106 /* MAXDEPTH */] > 70) {
       k = 0;
-      for (; k < 3 && k < t[212 /* AESCAPE */]; k++) value += 1e4;
+      for (; k < 3 && k < t[217 /* AESCAPE */]; k++) value += 1e4;
     }
   }
   k = 0;
-  if (t[35 /* CLEVEL */] >= 3 && t[211 /* ATELEPORT */]) value += 1e4;
-  if (t[35 /* CLEVEL */] >= 7) for (; k < 3 && k < t[211 /* ATELEPORT */]; k++) value += 1e4;
-  if (t[35 /* CLEVEL */] >= 30) for (; k < 10 && k < t[211 /* ATELEPORT */]; k++) value += 1e4;
+  if (t[35 /* CLEVEL */] >= 3 && t[216 /* ATELEPORT */]) value += 1e4;
+  if (t[35 /* CLEVEL */] >= 7) for (; k < 3 && k < t[216 /* ATELEPORT */]; k++) value += 1e4;
+  if (t[35 /* CLEVEL */] >= 30) for (; k < 10 && k < t[216 /* ATELEPORT */]; k++) value += 1e4;
   k = 0;
   if (t[35 /* CLEVEL */] >= 15)
-    for (; k < 5 && k < t[247 /* ATELEPORTLVL */]; k++) value += 5e3;
+    for (; k < 5 && k < t[252 /* ATELEPORTLVL */]; k++) value += 5e3;
   if (cls === CLASS_WARRIOR || cls === CLASS_ROGUE || cls === CLASS_BLACKGUARD) {
-    for (k = 0; k < 15 && k < t[214 /* AHEAL */]; k++) value += 8e3;
+    for (k = 0; k < 15 && k < t[219 /* AHEAL */]; k++) value += 8e3;
     k = 0;
     if (t[106 /* MAXDEPTH */] >= 46) {
-      const lim = t[264 /* PREP_BIG_FIGHT */] ? 1 : 2;
-      for (; k < lim && k < t[215 /* AEZHEAL */]; k++) value += 1e4;
+      const lim = t[269 /* PREP_BIG_FIGHT */] ? 1 : 2;
+      for (; k < lim && k < t[220 /* AEZHEAL */]; k++) value += 1e4;
     }
     for (k = 0; k < 6 && k < has(d, "rod_healing"); k++) value += 2e4;
   } else if (cls === CLASS_RANGER || cls === CLASS_PALADIN || cls === CLASS_NECROMANCER || cls === CLASS_MAGE) {
-    for (k = 0; k < 10 && k < t[214 /* AHEAL */]; k++) value += 4e3;
+    for (k = 0; k < 10 && k < t[219 /* AHEAL */]; k++) value += 4e3;
     k = 0;
     if (t[106 /* MAXDEPTH */] >= 46) {
-      const lim = t[264 /* PREP_BIG_FIGHT */] ? 1 : 2;
-      for (; k < lim && k < t[215 /* AEZHEAL */]; k++) value += 1e4;
+      const lim = t[269 /* PREP_BIG_FIGHT */] ? 1 : 2;
+      for (; k < lim && k < t[220 /* AEZHEAL */]; k++) value += 1e4;
     }
     if (cls === CLASS_PALADIN)
       for (k = 0; k < 3 && k < has(d, "potion_healing"); k++) value += 5e3;
@@ -9763,37 +9781,37 @@ function powerInventory(ctx, t, d, R2, equip, cls) {
     for (k = 0; k < 5 && k < has(d, "potion_healing"); k++) value += 2e3;
     k = 0;
     if (t[106 /* MAXDEPTH */] >= 46) {
-      const lim = t[264 /* PREP_BIG_FIGHT */] ? 1 : 2;
-      for (; k < lim && k < t[215 /* AEZHEAL */]; k++) value += 1e4;
+      const lim = t[269 /* PREP_BIG_FIGHT */] ? 1 : 2;
+      for (; k < lim && k < t[220 /* AEZHEAL */]; k++) value += 1e4;
     }
   }
-  if (t[106 /* MAXDEPTH */] >= 99 && !t[264 /* PREP_BIG_FIGHT */]) {
+  if (t[106 /* MAXDEPTH */] >= 99 && !t[269 /* PREP_BIG_FIGHT */]) {
     for (k = 0; k < 99 && k < has(d, "potion_healing"); k++) value += 8e3;
-    for (k = 0; k < 99 && k < t[215 /* AEZHEAL */]; k++) value += 1e4;
-    for (k = 0; k < 99 && k < t[218 /* ASPEED */]; k++) value += 8e3;
-    for (k = 0; k < 99 && k < t[216 /* ALIFE */]; k++) value += 1e4;
+    for (k = 0; k < 99 && k < t[220 /* AEZHEAL */]; k++) value += 1e4;
+    for (k = 0; k < 99 && k < t[223 /* ASPEED */]; k++) value += 8e3;
+    for (k = 0; k < 99 && k < t[221 /* ALIFE */]; k++) value += 1e4;
     if (cls !== CLASS_WARRIOR)
       for (k = 0; k < 99 && k < has(d, "potion_restore_mana"); k++) value += 5e3;
     for (k = 0; k < 40 && k < has(d, "mush_stoneskin"); k++) value += 5e3;
-    if (t[263 /* SAURON_DEAD */])
-      for (k = 0; k < 99 && k < t[249 /* AMASSBAN */]; k++) value += 2500;
+    if (t[268 /* SAURON_DEAD */])
+      for (k = 0; k < 99 && k < t[254 /* AMASSBAN */]; k++) value += 2500;
   }
   if (t[31 /* MAXSP */] > 100) {
     for (k = 0; k < 10 && k < has(d, "potion_restore_mana"); k++) value += 4e3;
-    for (k = 0; k < 100 && k < t[219 /* ASTFMAGI */]; k++) value += 4e3;
+    for (k = 0; k < 100 && k < t[224 /* ASTFMAGI */]; k++) value += 4e3;
   }
   if (t[35 /* CLEVEL */] < 35 && t[35 /* CLEVEL */] > 10) {
-    for (k = 0; k < 10 && k < t[231 /* ACCW */]; k++) value += 5e3;
+    for (k = 0; k < 10 && k < t[236 /* ACCW */]; k++) value += 5e3;
   } else if (t[35 /* CLEVEL */] >= 35) {
-    for (k = 0; k < 10 && k < t[231 /* ACCW */]; k++) value += 5e3;
-    if (t[0 /* STR */] > 15) for (; k < 15 && k < t[231 /* ACCW */]; k++) value += 500;
+    for (k = 0; k < 10 && k < t[236 /* ACCW */]; k++) value += 5e3;
+    if (t[0 /* STR */] > 15) for (; k < 15 && k < t[236 /* ACCW */]; k++) value += 500;
   }
-  if (t[231 /* ACCW */] < 5 && t[36 /* MAXCLEVEL */] > 10 && (t[35 /* CLEVEL */] < 35 || !t[78 /* RCONF */])) {
-    for (k = 0; k < 7 && k < t[232 /* ACSW */]; k++) value += 50;
-    if (t[0 /* STR */] > 15) for (; k < 10 && k < t[232 /* ACSW */]; k++) value += 5;
+  if (t[236 /* ACCW */] < 5 && t[36 /* MAXCLEVEL */] > 10 && (t[35 /* CLEVEL */] < 35 || !t[78 /* RCONF */])) {
+    for (k = 0; k < 7 && k < t[237 /* ACSW */]; k++) value += 50;
+    if (t[0 /* STR */] > 15) for (; k < 10 && k < t[237 /* ACSW */]; k++) value += 5;
   }
-  if (t[231 /* ACCW */] + t[232 /* ACSW */] < 5 && t[35 /* CLEVEL */] < 8) {
-    for (k = 0; k < 5 && k < t[233 /* ACLW */]; k++) value += 550;
+  if (t[236 /* ACCW */] + t[237 /* ACSW */] < 5 && t[35 /* CLEVEL */] < 8) {
+    for (k = 0; k < 5 && k < t[238 /* ACLW */]; k++) value += 550;
   }
   if (!t[78 /* RCONF */]) {
     if (!(cfg.munchkinStart && t[36 /* MAXCLEVEL */] < 10))
@@ -9804,21 +9822,21 @@ function powerInventory(ctx, t, d, R2, equip, cls) {
       for (k = 0; k < 5 && k < t[43 /* FOOD_CURE_BLIND */]; k++) value += 300;
   }
   if (!t[73 /* RPOIS */]) {
-    if (!munchGate) for (k = 0; k < 5 && k < t[222 /* ACUREPOIS */]; k++) value += 250;
+    if (!munchGate) for (k = 0; k < 5 && k < t[227 /* ACUREPOIS */]; k++) value += 250;
   }
-  for (k = 0; k < 1 && k < t[223 /* ADETTRAP */]; k++) value += 4e3;
-  for (k = 0; k < 1 && k < t[224 /* ADETDOOR */]; k++) value += 2e3;
-  if (!t[37 /* ESP */]) for (k = 0; k < 1 && k < t[225 /* ADETEVIL */]; k++) value += 1e3;
-  for (k = 0; k < 1 && k < t[226 /* AMAGICMAP */]; k++) value += 4e3;
+  for (k = 0; k < 1 && k < t[228 /* ADETTRAP */]; k++) value += 4e3;
+  for (k = 0; k < 1 && k < t[229 /* ADETDOOR */]; k++) value += 2e3;
+  if (!t[37 /* ESP */]) for (k = 0; k < 1 && k < t[230 /* ADETEVIL */]; k++) value += 1e3;
+  for (k = 0; k < 1 && k < t[231 /* AMAGICMAP */]; k++) value += 4e3;
   if (cls !== CLASS_NECROMANCER)
-    for (k = 0; k < 1 && k < t[228 /* ALITE */]; k++) value += 1e3;
+    for (k = 0; k < 1 && k < t[233 /* ALITE */]; k++) value += 1e3;
   if (t[106 /* MAXDEPTH */] >= 100) {
     k = 0;
     for (; k < 10 && k < has(d, "scroll_mass_banishment"); k++) value += 1e4;
     for (; k < 25 && k < has(d, "scroll_mass_banishment"); k++) value += 2e3;
   }
-  if (!munchGate) for (k = 0; k < 20 && k < t[218 /* ASPEED */]; k++) value += 5e3;
-  if (t[227 /* ARECHARGE */] && t[106 /* MAXDEPTH */] < 99) value += 5e3;
+  if (!munchGate) for (k = 0; k < 20 && k < t[223 /* ASPEED */]; k++) value += 5e3;
+  if (t[232 /* ARECHARGE */] && t[106 /* MAXDEPTH */] < 99) value += 5e3;
   if (cls === CLASS_RANGER || cls === CLASS_WARRIOR) {
     for (k = 0; k < 40 && k < t[155 /* AMISSILES */]; k++) value += 100;
     if (t[0 /* STR */] > 15 && t[0 /* STR */] <= 18)
@@ -9833,21 +9851,21 @@ function powerInventory(ctx, t, d, R2, equip, cls) {
   }
   value -= 1e3 * t[157 /* AMISSILES_CURSED */];
   value += 100 * t[156 /* AMISSILES_SPECIAL */];
-  if (t[220 /* ASTFDEST */]) value += 5e3;
-  for (k = 0; k < 9 && k < t[220 /* ASTFDEST */]; k++) value += 200;
-  if (t[221 /* ATPORTOTHER */]) value += 5e3;
-  if (cls === CLASS_WARRIOR && t[221 /* ATPORTOTHER */]) value += 5e4;
-  for (k = 0; k < 15 && k < t[221 /* ATPORTOTHER */]; k++) value += 5e3;
+  if (t[225 /* ASTFDEST */]) value += 5e3;
+  for (k = 0; k < 9 && k < t[225 /* ASTFDEST */]; k++) value += 200;
+  if (t[226 /* ATPORTOTHER */]) value += 5e3;
+  if (cls === CLASS_WARRIOR && t[226 /* ATPORTOTHER */]) value += 5e4;
+  for (k = 0; k < 15 && k < t[226 /* ATPORTOTHER */]; k++) value += 5e3;
   if ((has(d, "wand_magic_missile") || has(d, "wand_stinking_cloud")) && t[106 /* MAXDEPTH */] < 30)
     value += 5e3;
   if (has(d, "wand_annihilation") && t[105 /* CDEPTH */] < 30) value += 5e3;
   if ((cls === CLASS_WARRIOR || t[35 /* CLEVEL */] <= 20) && (has(d, "wand_magic_missile") || has(d, "wand_annihilation") || has(d, "wand_stinking_cloud")))
     value += 1e4;
-  value += t[257 /* GOOD_W_CHG */] * 50;
-  if (t[256 /* GOOD_S_CHG */]) value += 2500;
-  for (k = 0; k < 3 && k < t[256 /* GOOD_S_CHG */]; k++) value += 500;
-  for (k = 0; k < 6 && k < t[251 /* AROD1 */]; k++) value += 8e3;
-  for (k = 0; k < 6 && k < t[252 /* AROD2 */]; k++) value += 12e3;
+  value += t[262 /* GOOD_W_CHG */] * 50;
+  if (t[261 /* GOOD_S_CHG */]) value += 2500;
+  for (k = 0; k < 3 && k < t[261 /* GOOD_S_CHG */]; k++) value += 500;
+  for (k = 0; k < 6 && k < t[256 /* AROD1 */]; k++) value += 8e3;
+  for (k = 0; k < 6 && k < t[257 /* AROD2 */]; k++) value += 12e3;
   if (!d.needStatgain[0]) value += 5e4;
   if (!d.needStatgain[1]) value += 2e4;
   if (!d.needStatgain[2]) value += 2e4;
@@ -9867,14 +9885,14 @@ function powerInventory(ctx, t, d, R2, equip, cls) {
     if (has(d, "scroll_remove_curse")) value += 9e4;
   }
   if (t[126 /* HASFIXEXP */]) value += 5e4;
-  if (t[237 /* AENCH_ARM */] < 1e3 && t[240 /* NEED_ENCHANT_TO_A */]) value += 540;
-  if (t[234 /* AENCH_TOH */] < 1e3 && t[241 /* NEED_ENCHANT_TO_H */]) value += 540;
-  if (t[235 /* AENCH_TOD */] < 1e3 && t[242 /* NEED_ENCHANT_TO_D */]) value += 500;
-  if (t[236 /* AENCH_SWEP */]) value += 5e3;
-  if (t[238 /* AENCH_SARM */]) value += 5e3;
-  for (k = 1; k < 6 && k < t[262 /* EMPTY */]; k++) value += 40;
-  if (t[262 /* EMPTY */]) value += 4e3;
-  if (t[106 /* MAXDEPTH */] <= 40 && t[106 /* MAXDEPTH */] >= 25 && t[45 /* GOLD */] < 1e5 && (equip[SLOT_WIELD2]?.tval ?? -1) !== TV_DIGGING2 && t[255 /* ADIGGER */] === 1)
+  if (t[242 /* AENCH_ARM */] < 1e3 && t[245 /* NEED_ENCHANT_TO_A */]) value += 540;
+  if (t[239 /* AENCH_TOH */] < 1e3 && t[246 /* NEED_ENCHANT_TO_H */]) value += 540;
+  if (t[240 /* AENCH_TOD */] < 1e3 && t[247 /* NEED_ENCHANT_TO_D */]) value += 500;
+  if (t[241 /* AENCH_SWEP */]) value += 5e3;
+  if (t[243 /* AENCH_SARM */]) value += 5e3;
+  for (k = 1; k < 6 && k < t[267 /* EMPTY */]; k++) value += 40;
+  if (t[267 /* EMPTY */]) value += 4e3;
+  if (t[106 /* MAXDEPTH */] <= 40 && t[106 /* MAXDEPTH */] >= 25 && t[45 /* GOLD */] < 1e5 && (equip[SLOT_WIELD2]?.tval ?? -1) !== TV_DIGGING2 && t[260 /* ADIGGER */] === 1)
     value += 5e3;
   const className = ctx.view.player().cls;
   for (const [index, book] of ctx.view.spellbooks().entries()) {
@@ -9892,9 +9910,9 @@ function powerInventory(ctx, t, d, R2, equip, cls) {
       if (copies >= 2 && t[0 /* STR */] > 5) value += 1e4;
     }
   }
-  if (t[260 /* WEIGHT */] > Math.trunc(t[261 /* CARRY */] / 2)) {
+  if (t[265 /* WEIGHT */] > Math.trunc(t[266 /* CARRY */] / 2)) {
     value -= Math.trunc(
-      (t[260 /* WEIGHT */] - Math.trunc(t[261 /* CARRY */] / 2)) / Math.trunc(t[261 /* CARRY */] / 10)
+      (t[265 /* WEIGHT */] - Math.trunc(t[266 /* CARRY */] / 2)) / Math.trunc(t[266 /* CARRY */] / 10)
     ) * 1e3;
   }
   void H2;
@@ -10544,7 +10562,7 @@ function borgGoodBuy(ctx, item, who, ware, d) {
     const cls = st(ctx, 25 /* CLASS */);
     if (item.tval === TV.SCROLL && item.sval === Sc.remove_curse && st(ctx, 159 /* FIRST_CURSED */))
       return true;
-    const special = item.tval === TV.POTION && (item.sval === P.star_healing || item.sval === P.life || item.sval === P.healing || item.sval === P.inc_str && st(ctx, 10 /* CSTR */) < 18 + 100 || item.sval === P.inc_int && st(ctx, 11 /* CINT */) < 18 + 100 || item.sval === P.inc_wis && st(ctx, 12 /* CWIS */) < 18 + 100 || item.sval === P.inc_dex && st(ctx, 13 /* CDEX */) < 18 + 100 || item.sval === P.inc_con && st(ctx, 14 /* CCON */) < 18 + 100) || item.tval === TV.ROD && (item.sval === Ro.healing || item.sval === Ro.recall && cls !== CLASS_PRIEST && cls !== CLASS_PALADIN || item.sval === Ro.speed && cls !== CLASS_DRUID && cls !== CLASS_RANGER || item.sval === Ro.teleport_other && cls !== CLASS_MAGE && cls === CLASS_ROGUE || item.sval === Ro.illumination && !st(ctx, 228 /* ALITE */)) || canBrowse2(item, d) && (d?.amtBook ? d.amtBook(item) : 0) === 0 && (d?.isDungeonBook ? d.isDungeonBook(item) : false) || item.tval === TV.SCROLL && (item.sval === Sc.teleport_level || item.sval === Sc.teleport);
+    const special = item.tval === TV.POTION && (item.sval === P.star_healing || item.sval === P.life || item.sval === P.healing || item.sval === P.inc_str && st(ctx, 10 /* CSTR */) < 18 + 100 || item.sval === P.inc_int && st(ctx, 11 /* CINT */) < 18 + 100 || item.sval === P.inc_wis && st(ctx, 12 /* CWIS */) < 18 + 100 || item.sval === P.inc_dex && st(ctx, 13 /* CDEX */) < 18 + 100 || item.sval === P.inc_con && st(ctx, 14 /* CCON */) < 18 + 100) || item.tval === TV.ROD && (item.sval === Ro.healing || item.sval === Ro.recall && cls !== CLASS_PRIEST && cls !== CLASS_PALADIN || item.sval === Ro.speed && cls !== CLASS_DRUID && cls !== CLASS_RANGER || item.sval === Ro.teleport_other && cls !== CLASS_MAGE && cls === CLASS_ROGUE || item.sval === Ro.illumination && !st(ctx, 233 /* ALITE */)) || canBrowse2(item, d) && (d?.amtBook ? d.amtBook(item) : 0) === 0 && (d?.isDungeonBook ? d.isDungeonBook(item) : false) || item.tval === TV.SCROLL && (item.sval === Sc.teleport_level || item.sval === Sc.teleport);
     if (special) {
       if ((d?.selfScum ?? true) && st(ctx, 35 /* CLEVEL */) >= 10 && st(ctx, 26 /* LIGHT */) && st(ctx, 39 /* FOOD */) + 0 >= 100 && /* num_food seam folded to 0 by default */
       shopCost(item) <= 85e3) {
@@ -10602,7 +10620,7 @@ function borgThinkShopBuyUseful(ctx, d) {
       if (st(ctx, 45 /* GOLD */) < shopCost(item)) continue;
       if (st(ctx, 39 /* FOOD */) === 0 && item.tval !== TV.FOOD && item.tval !== TV.SCROLL && item.sval !== SVAL.scroll.satisfy_hunger)
         continue;
-      if (item.tval === TV.WAND && (item.sval === SVAL.wand.magic_missile || item.sval === SVAL.wand.stinking_cloud) && st(ctx, 257 /* GOOD_W_CHG */) > 40)
+      if (item.tval === TV.WAND && (item.sval === SVAL.wand.magic_missile || item.sval === SVAL.wand.stinking_cloud) && st(ctx, 262 /* GOOD_W_CHG */) > 40)
         continue;
       if (item.tval === TV.WAND && (item.sval === SVAL.wand.magic_missile || item.sval === SVAL.wand.stinking_cloud) && st(ctx, 36 /* MAXCLEVEL */) > 30)
         continue;
@@ -10657,7 +10675,7 @@ function borgThinkHomeBuyUseful(ctx, d) {
   return false;
 }
 function borgThinkShopGrabInteresting(ctx, d) {
-  if (st(ctx, 263 /* SAURON_DEAD */)) return false;
+  if (st(ctx, 268 /* SAURON_DEAD */)) return false;
   if (st(ctx, 35 /* CLEVEL */) < 15) return false;
   const hole = borgFirstEmptyInventorySlot(ctx, d);
   if (hole === -1) return false;
@@ -10907,9 +10925,9 @@ function borgDecurseAny(ctx, d, playerHas2) {
 
 // src/item/item-enchant.ts
 function borgEnchantToA(ctx, d, playerHas2) {
-  if (!trait3(ctx, 240 /* NEED_ENCHANT_TO_A */)) return null;
-  if (!trait3(ctx, 237 /* AENCH_ARM */) && !trait3(ctx, 238 /* AENCH_SARM */)) return null;
-  const canSpell = borgSpellOkayFail(ctx, 76 /* ENCHANT_ARMOUR */, 65, playerHas2) || trait3(ctx, 238 /* AENCH_SARM */) >= 1;
+  if (!trait3(ctx, 245 /* NEED_ENCHANT_TO_A */)) return null;
+  if (!trait3(ctx, 242 /* AENCH_ARM */) && !trait3(ctx, 243 /* AENCH_SARM */)) return null;
+  const canSpell = borgSpellOkayFail(ctx, 76 /* ENCHANT_ARMOUR */, 65, playerHas2) || trait3(ctx, 243 /* AENCH_SARM */) >= 1;
   const limit = canSpell ? borgCfg().enchantLimit : 8;
   let best = null;
   let bestA = 99;
@@ -10931,8 +10949,8 @@ function borgEnchantToA(ctx, d, playerHas2) {
   );
 }
 function borgEnchantToH(ctx, d, playerHas2) {
-  if (!trait3(ctx, 241 /* NEED_ENCHANT_TO_H */)) return null;
-  if (!trait3(ctx, 234 /* AENCH_TOH */) && !trait3(ctx, 236 /* AENCH_SWEP */)) return null;
+  if (!trait3(ctx, 246 /* NEED_ENCHANT_TO_H */)) return null;
+  if (!trait3(ctx, 239 /* AENCH_TOH */) && !trait3(ctx, 241 /* AENCH_SWEP */)) return null;
   const item = pickLeastEnchantedWeapon(ctx, d, playerHas2, (it) => it.toH);
   if (!item) return null;
   return withItemTarget(
@@ -10942,8 +10960,8 @@ function borgEnchantToH(ctx, d, playerHas2) {
   );
 }
 function borgEnchantToD(ctx, d, playerHas2) {
-  if (!trait3(ctx, 242 /* NEED_ENCHANT_TO_D */)) return null;
-  if (!trait3(ctx, 235 /* AENCH_TOD */) && !trait3(ctx, 236 /* AENCH_SWEP */)) return null;
+  if (!trait3(ctx, 247 /* NEED_ENCHANT_TO_D */)) return null;
+  if (!trait3(ctx, 240 /* AENCH_TOD */) && !trait3(ctx, 241 /* AENCH_SWEP */)) return null;
   const item = pickLeastEnchantedWeapon(ctx, d, playerHas2, (it) => it.toD);
   if (!item) return null;
   return withItemTarget(
@@ -10953,7 +10971,7 @@ function borgEnchantToD(ctx, d, playerHas2) {
   );
 }
 function pickLeastEnchantedWeapon(ctx, d, playerHas2, bonus) {
-  const canSpell = borgSpellOkayFail(ctx, 75 /* ENCHANT_WEAPON */, 65, playerHas2) || trait3(ctx, 236 /* AENCH_SWEP */) >= 1;
+  const canSpell = borgSpellOkayFail(ctx, 75 /* ENCHANT_WEAPON */, 65, playerHas2) || trait3(ctx, 241 /* AENCH_SWEP */) >= 1;
   const limit = canSpell ? borgCfg().enchantLimit : 8;
   let best = null;
   let bestA = 99;
@@ -10973,8 +10991,8 @@ function pickLeastEnchantedWeapon(ctx, d, playerHas2, bonus) {
   return best;
 }
 function borgBrandWeapon(ctx, d, playerHas2) {
-  if (!trait3(ctx, 243 /* NEED_BRAND_WEAPON */)) return null;
-  if (!trait3(ctx, 239 /* ABRAND */)) return null;
+  if (!trait3(ctx, 248 /* NEED_BRAND_WEAPON */)) return null;
+  if (!trait3(ctx, 244 /* ABRAND */)) return null;
   const ammoTval = trait3(ctx, 152 /* AMMO_TVAL */);
   let best = null;
   for (const item of ctx.view.quiver?.() ?? []) {
@@ -11490,7 +11508,7 @@ function isProtectedConsumable(ctx, item, cls) {
     if (item.sval === W2.teleport_away && cls === CLASS_WARRIOR) return true;
   }
   if (item.tval === TV.SCROLL) {
-    if (item.sval === Sc.teleport_level && trait3(ctx, 247 /* ATELEPORTLVL */) < 1e3)
+    if (item.sval === Sc.teleport_level && trait3(ctx, 252 /* ATELEPORTLVL */) < 1e3)
       return true;
     if (item.sval === Sc.protection_from_evil) return true;
   }
@@ -11618,12 +11636,12 @@ function protectedForHole(ctx, item) {
   }
   if (item.tval === TV.SCROLL) {
     const s = SVAL.scroll;
-    return [s.protection_from_evil, s.rune_of_protection].includes(item.sval) || item.sval === s.teleport_level && trait3(ctx, 247 /* ATELEPORTLVL */) < 1e3;
+    return [s.protection_from_evil, s.rune_of_protection].includes(item.sval) || item.sval === s.teleport_level && trait3(ctx, 252 /* ATELEPORTLVL */) < 1e3;
   }
   if (item.tval === TV.ROD) {
     return (item.sval === SVAL.rod.healing || item.sval === SVAL.rod.mapping && trait3(ctx, 25 /* CLASS */) === CLASS_WARRIOR) && item.number <= 5 || item.sval === SVAL.rod.light && trait3(ctx, 26 /* LIGHT */) <= 0;
   }
-  return item.tval === TV.WAND && item.sval === SVAL.wand.teleport_away && trait3(ctx, 25 /* CLASS */) === CLASS_WARRIOR && trait3(ctx, 221 /* ATPORTOTHER */) <= 8;
+  return item.tval === TV.WAND && item.sval === SVAL.wand.teleport_away && trait3(ctx, 25 /* CLASS */) === CLASS_WARRIOR && trait3(ctx, 226 /* ATPORTOTHER */) <= 8;
 }
 function holeValue(ctx, item, boost, d) {
   let value = (d?.itemValue ? itemValue(item, d) : perItemValue(item)) + boost;
@@ -11637,7 +11655,7 @@ function holeValue(ctx, item, boost, d) {
       value = item.number * 3e5;
     } else if (item.tval === TV.STAFF) {
       const s = SVAL.staff;
-      value = item.number * (item.sval !== s.dispel_evil || (item.sval !== s.power || item.sval !== s.holiness) && trait3(ctx, 256 /* GOOD_S_CHG */) < 2 || item.sval !== s.destruction && trait3(ctx, 220 /* ASTFDEST */) < 2 ? 3e5 : Math.trunc(value / 2));
+      value = item.number * (item.sval !== s.dispel_evil || (item.sval !== s.power || item.sval !== s.holiness) && trait3(ctx, 261 /* GOOD_S_CHG */) < 2 || item.sval !== s.destruction && trait3(ctx, 225 /* ASTFDEST */) < 2 ? 3e5 : Math.trunc(value / 2));
     } else if (item.tval === TV.SCROLL) value = item.number * 3e4;
     else if (item.tval === TV.POTION) value = item.number * 3e5;
     else value = item.number * Math.trunc(value / 3);
@@ -11883,9 +11901,9 @@ function borgThrustDamageOne(ctx, i) {
   if (!kill.rIdx) return 0;
   let dam = idiv(trait3(ctx, 139 /* WDD */) * (trait3(ctx, 140 /* WDS */) + 1), 2);
   let mult = 1;
-  if (trait3(ctx, 193 /* WS_ANIMAL */) && rf(facts, "ANIMAL") || trait3(ctx, 194 /* WS_EVIL */) && rf(facts, "EVIL"))
+  if (trait3(ctx, 193 /* WS_ANIMAL */) && rf(facts, "ANIMAL") || trait3(ctx, 194 /* WS_EVIL */) && rf(facts, "EVIL") || trait3(ctx, 205 /* WB_ACID2 */) && !rf(facts, "IM_ACID") || trait3(ctx, 207 /* WB_FIRE2 */) && !rf(facts, "IM_FIRE") || trait3(ctx, 208 /* WB_COLD2 */) && !rf(facts, "IM_COLD") || trait3(ctx, 209 /* WB_POIS2 */) && !rf(facts, "IM_POIS") || trait3(ctx, 206 /* WB_ELEC2 */) && !rf(facts, "IM_ELEC"))
     mult = 2;
-  if (trait3(ctx, 195 /* WS_UNDEAD */) && rf(facts, "UNDEAD") || trait3(ctx, 196 /* WS_DEMON */) && rf(facts, "DEMON") || trait3(ctx, 197 /* WS_ORC */) && rf(facts, "ORC") || trait3(ctx, 198 /* WS_TROLL */) && rf(facts, "TROLL") || trait3(ctx, 199 /* WS_GIANT */) && rf(facts, "GIANT") || trait3(ctx, 200 /* WS_DRAGON */) && rf(facts, "DRAGON") || trait3(ctx, 205 /* WB_ACID */) && !rf(facts, "IM_ACID") || trait3(ctx, 207 /* WB_FIRE */) && !rf(facts, "IM_FIRE") || trait3(ctx, 208 /* WB_COLD */) && !rf(facts, "IM_COLD") || trait3(ctx, 209 /* WB_POIS */) && !rf(facts, "IM_POIS") || trait3(ctx, 206 /* WB_ELEC */) && !rf(facts, "IM_ELEC"))
+  if (trait3(ctx, 195 /* WS_UNDEAD */) && rf(facts, "UNDEAD") || trait3(ctx, 196 /* WS_DEMON */) && rf(facts, "DEMON") || trait3(ctx, 197 /* WS_ORC */) && rf(facts, "ORC") || trait3(ctx, 198 /* WS_TROLL */) && rf(facts, "TROLL") || trait3(ctx, 199 /* WS_GIANT */) && rf(facts, "GIANT") || trait3(ctx, 200 /* WS_DRAGON */) && rf(facts, "DRAGON") || trait3(ctx, 210 /* WB_ACID */) && !rf(facts, "IM_ACID") || trait3(ctx, 212 /* WB_FIRE */) && !rf(facts, "IM_FIRE") || trait3(ctx, 213 /* WB_COLD */) && !rf(facts, "IM_COLD") || trait3(ctx, 214 /* WB_POIS */) && !rf(facts, "IM_POIS") || trait3(ctx, 211 /* WB_ELEC */) && !rf(facts, "IM_ELEC"))
     mult = 3;
   if (trait3(ctx, 201 /* WK_UNDEAD */) && rf(facts, "UNDEAD") || trait3(ctx, 202 /* WK_DEMON */) && rf(facts, "DEMON") || trait3(ctx, 203 /* WK_DRAGON */) && rf(facts, "DRAGON"))
     mult = 5;
@@ -12650,7 +12668,7 @@ function auxObject(ctx, fs) {
     if ((item.value ?? 0) > 100 && d < 5) continue;
     if (d <= 0) continue;
     if (item.tval === TV.POTION) continue;
-    if (item.tval === TV.FLASK && trait3(ctx, 213 /* AFUEL */) <= 1 && !fs.fightingUnique) continue;
+    if (item.tval === TV.FLASK && trait3(ctx, 218 /* AFUEL */) <= 1 && !fs.fightingUnique) continue;
     if (item.tval === TV.WAND || item.tval === TV.ROD) continue;
     if (bK && d <= bD) continue;
     bK = item;
@@ -13702,7 +13720,7 @@ function borgRecall(ctx) {
       const diffMax = maxDepth - w.depthHuntedUnique;
       const diffCur = depth - w.depthHuntedUnique;
       if (diffMax > 5 && diffCur <= 5 && diffCur > -5) {
-        if (depth >= 80 && depth < 100 && trait3(ctx, 263 /* SAURON_DEAD */)) w.resetRecallDepth = true;
+        if (depth >= 80 && depth < 100 && trait3(ctx, 268 /* SAURON_DEAD */)) w.resetRecallDepth = true;
         else if (w.self.goal.fleeingMunchkin) w.resetRecallDepth = true;
         else if (depth >= 100 && !trait3(ctx, 107 /* KING */)) w.resetRecallDepth = false;
         else if (maxDepth === 99 && w.liveUniques < 5) w.resetRecallDepth = false;
@@ -13791,7 +13809,7 @@ function borgFreedom(ctx, y, x) {
 function borgCautionPhase(ctx, emergency, turns) {
   const dis = 10;
   const min = idiv(dis, 2);
-  if (!trait3(ctx, 210 /* APHASE */)) return false;
+  if (!trait3(ctx, 215 /* APHASE */)) return false;
   let n = 0;
   for (let k = 0; k < 100; k++) {
     let y = 0;
@@ -13831,7 +13849,7 @@ function borgCautionPhase(ctx, emergency, turns) {
 function borgCautionTeleport(ctx, emergency, turns) {
   const dis = 100;
   const min = idiv(dis, 2);
-  if (!trait3(ctx, 211 /* ATELEPORT */) && !trait3(ctx, 212 /* AESCAPE */)) return false;
+  if (!trait3(ctx, 216 /* ATELEPORT */) && !trait3(ctx, 217 /* AESCAPE */)) return false;
   let n = 0;
   for (let k = 0; k < 100; k++) {
     let y = 0;
@@ -13925,7 +13943,7 @@ function primarilyCaster(ctx) {
 }
 function borgShootScootSafe(ctx, emergency, turns) {
   if (trait3(ctx, 35 /* CLEVEL */) >= 8 && trait3(ctx, 105 /* CDEPTH */) === 0) return false;
-  if (!trait3(ctx, 210 /* APHASE */)) return false;
+  if (!trait3(ctx, 215 /* APHASE */)) return false;
   if (!trait3(ctx, 26 /* LIGHT */)) return false;
   if (ctx.world.map.at(ctx.world.self.c.x, ctx.world.self.c.y).vault) return false;
   if (primarilyCaster(ctx)) {
@@ -14685,9 +14703,9 @@ function auxDestruction(ctx, fs, p1) {
   if (p1 > av(ctx)) realDanger = true;
   if (p1 > idiv(av(ctx) * 8, 10) && trait3(ctx, 105 /* CDEPTH */) >= 90 && trait3(ctx, 27 /* CURHP */) <= 300) realDanger = true;
   if (!realDanger) return 0;
-  if ((trait3(ctx, 211 /* ATELEPORT */) || trait3(ctx, 247 /* ATELEPORTLVL */)) && !screwed(ctx) && fs.fightingUnique <= 4 && trait3(ctx, 27 /* CURHP */) >= 275 && borgCautionTeleport(ctx, 75, 2))
+  if ((trait3(ctx, 216 /* ATELEPORT */) || trait3(ctx, 252 /* ATELEPORTLVL */)) && !screwed(ctx) && fs.fightingUnique <= 4 && trait3(ctx, 27 /* CURHP */) >= 275 && borgCautionTeleport(ctx, 75, 2))
     return 0;
-  if (trait3(ctx, 212 /* AESCAPE */) >= 2 && trait3(ctx, 27 /* CURHP */) >= 275 && borgCautionTeleport(ctx, 75, 2)) return 0;
+  if (trait3(ctx, 217 /* AESCAPE */) >= 2 && trait3(ctx, 27 /* CURHP */) >= 275 && borgCautionTeleport(ctx, 75, 2)) return 0;
   let spell = borgSpellOkayFail(ctx, 81 /* WORD_OF_DESTRUCTION */, 55) || borgEquipsStaffFail(ctx, SVAL.staff.destruction) || borgEquipsItem(ctx, "act_destruction2", true);
   if ((p1 > av(ctx) * 4 || p1 > av(ctx) && trait3(ctx, 27 /* CURHP */) <= 150) && borgEquipsStaffFail(ctx, SVAL.staff.destruction)) spell = true;
   if (!spell) return 0;
@@ -14703,8 +14721,8 @@ function auxTeleportLevel(ctx, fs, p1) {
   }
   if (screwed(ctx)) return 0;
   if (p1 < av(ctx) * 2) return 0;
-  if ((trait3(ctx, 211 /* ATELEPORT */) || trait3(ctx, 247 /* ATELEPORTLVL */)) && !screwed(ctx) && borgCautionTeleport(ctx, 65, 2)) return 0;
-  if (trait3(ctx, 212 /* AESCAPE */) >= 2 && borgCautionTeleport(ctx, 65, 2)) return 0;
+  if ((trait3(ctx, 216 /* ATELEPORT */) || trait3(ctx, 252 /* ATELEPORTLVL */)) && !screwed(ctx) && borgCautionTeleport(ctx, 65, 2)) return 0;
+  if (trait3(ctx, 217 /* AESCAPE */) >= 2 && borgCautionTeleport(ctx, 65, 2)) return 0;
   if (!borgSpellOkayFail(ctx, 21 /* TELEPORT_LEVEL */, 55)) return 0;
   if (ctx.world.facts.morgothOnLevel || fs.fightingUnique >= 1 && getDangerGlobals(ctx.world).asPosition) return 0;
   return p1;
@@ -14805,7 +14823,7 @@ function defenseItems(ctx) {
 function auxMassGenocide(ctx, fs, p1) {
   const d = defenseItems(ctx);
   if (screwed(ctx)) return 0;
-  if (!borgSpellOkayFail(ctx, 28 /* MASS_BANISHMENT */, 40) && !borgEquipsItem(ctx, "act_banishment", true, d) && !trait3(ctx, 249 /* AMASSBAN */)) return 0;
+  if (!borgSpellOkayFail(ctx, 28 /* MASS_BANISHMENT */, 40) && !borgEquipsItem(ctx, "act_banishment", true, d) && !trait3(ctx, 254 /* AMASSBAN */)) return 0;
   if (fs.simulate && p1 < idiv(av(ctx) * 12, 10)) return 0;
   const { x, y } = ctx.world.self.c;
   const g = getDangerGlobals(ctx.world);
@@ -14924,7 +14942,7 @@ function auxGenocideNasties(ctx, fs, p1) {
 }
 function auxTeleAwayMorgoth(ctx, fs) {
   if (trait3(ctx, 105 /* CDEPTH */) !== 100 || !ctx.world.facts.morgothOnLevel || screwed(ctx)) return 0;
-  if (!borgSpellOkayFail(ctx, 15 /* TELEPORT_OTHER */, 40) || trait3(ctx, 230 /* AGLYPH */) < 10 || borgSurrounded(ctx)) return 0;
+  if (!borgSpellOkayFail(ctx, 15 /* TELEPORT_OTHER */, 40) || trait3(ctx, 235 /* AGLYPH */) < 10 || borgSurrounded(ctx)) return 0;
   const g = getDangerGlobals(ctx.world);
   const { x, y } = ctx.world.self.c;
   const max = ctx.view.constants().maxRange ?? 20;
@@ -15294,7 +15312,7 @@ function auxSmiteEvil2(ctx, fs) {
 }
 function auxVenom(ctx, fs) {
   const fa = failAllowed(ctx, fs, 5);
-  if (ctx.world.self.temp.venom || trait3(ctx, 209 /* WB_POIS */)) return 0;
+  if (ctx.world.self.temp.venom || trait3(ctx, 209 /* WB_POIS2 */) || trait3(ctx, 214 /* WB_POIS */)) return 0;
   if (trait3(ctx, 112 /* ISBLIND */) || trait3(ctx, 114 /* ISCONFUSED */)) return 0;
   if (!borgSpellOkayFail(ctx, 127 /* VENOM */, fa)) return 0;
   const cost = borgGetSpellPower(ctx, 77 /* SMITE_EVIL */);
@@ -15640,7 +15658,7 @@ function borgHeal(ctx, danger2) {
     if (c) return c;
   }
   if (trait3(ctx, 30 /* CURSP */) < idiv(trait3(ctx, 31 /* MAXSP */), 10) || trait3(ctx, 30 /* CURSP */) < 70 && trait3(ctx, 31 /* MAXSP */) > 200) {
-    if (fs.fightingUnique >= 10 || fs.fightingUnique && danger2 < av2(ctx) * 2 || trait3(ctx, 211 /* ATELEPORT */) + trait3(ctx, 212 /* AESCAPE */) === 0 && danger2 > av2(ctx)) {
+    if (fs.fightingUnique >= 10 || fs.fightingUnique && danger2 < av2(ctx) * 2 || trait3(ctx, 216 /* ATELEPORT */) + trait3(ctx, 217 /* AESCAPE */) === 0 && danger2 > av2(ctx)) {
       const c = firstCmd2(
         borgUseStaffFail(ctx, SVAL.staff.the_magi),
         borgQuaffPotion(ctx, SVAL.potion.restore_mana),
@@ -15686,7 +15704,7 @@ function borgHeal(ctx, danger2) {
   }
   if (pctDown >= 55 && danger2 < curhp + healHeal) {
     const c = firstCmd2(
-      !trait3(ctx, 211 /* ATELEPORT */) && !trait3(ctx, 212 /* AESCAPE */) || rodGood ? borgZapRod(ctx, SVAL.rod.healing) : null,
+      !trait3(ctx, 216 /* ATELEPORT */) && !trait3(ctx, 217 /* AESCAPE */) || rodGood ? borgZapRod(ctx, SVAL.rod.healing) : null,
       borgActivateItem(ctx, "act_cure_full"),
       borgActivateItem(ctx, "act_cure_full2"),
       borgActivateItem(ctx, "act_cure_nonorlybig"),
@@ -15704,7 +15722,7 @@ function borgHeal(ctx, danger2) {
       borgUseStaffFail(ctx, SVAL.staff.healing),
       fs.fightingEvilUnique ? borgSpellFail(ctx, 82 /* HOLY_WORD */, allowFail) : null,
       borgSpellFail(ctx, 72 /* HEALING */, allowFail),
-      !trait3(ctx, 211 /* ATELEPORT */) && !trait3(ctx, 212 /* AESCAPE */) || rodGood ? borgZapRod(ctx, SVAL.rod.healing) : null,
+      !trait3(ctx, 216 /* ATELEPORT */) && !trait3(ctx, 217 /* AESCAPE */) || rodGood ? borgZapRod(ctx, SVAL.rod.healing) : null,
       borgZapRod(ctx, SVAL.rod.healing),
       borgQuaffPotion(ctx, SVAL.potion.healing)
     );
@@ -15715,7 +15733,7 @@ function borgHeal(ctx, danger2) {
       fs.fightingEvilUnique ? borgSpellFail(ctx, 82 /* HOLY_WORD */, allowFail) : null,
       borgSpellFail(ctx, 72 /* HEALING */, allowFail),
       borgUseStaffFail(ctx, SVAL.staff.healing),
-      !trait3(ctx, 211 /* ATELEPORT */) && !trait3(ctx, 212 /* AESCAPE */) || rodGood ? borgZapRod(ctx, SVAL.rod.healing) : null,
+      !trait3(ctx, 216 /* ATELEPORT */) && !trait3(ctx, 217 /* AESCAPE */) || rodGood ? borgZapRod(ctx, SVAL.rod.healing) : null,
       borgQuaffPotion(ctx, SVAL.potion.healing),
       borgActivateItem(ctx, "act_cure_full"),
       borgActivateItem(ctx, "act_heal1"),
@@ -15724,7 +15742,7 @@ function borgHeal(ctx, danger2) {
     );
     if (c) return c;
   }
-  if (pctDown > 75 && danger2 > curhp && trait3(ctx, 211 /* ATELEPORT */) + trait3(ctx, 212 /* AESCAPE */) <= 0) {
+  if (pctDown > 75 && danger2 > curhp && trait3(ctx, 216 /* ATELEPORT */) + trait3(ctx, 217 /* AESCAPE */) <= 0) {
     const c = firstCmd2(borgQuaffPotion(ctx, SVAL.potion.healing), borgQuaffPotion(ctx, SVAL.potion.star_healing), borgQuaffPotion(ctx, SVAL.potion.life));
     if (c) return c;
   }
@@ -15808,7 +15826,7 @@ function borgCaution(ctx, flow) {
   }
   if (!fs.fightingUnique && fs.timeTown + (ctx.world.clock - fs.began) > 200 && borgRestock(ctx, trait3(ctx, 105 /* CDEPTH */))) {
     ctx.world.self.goal.leaving = true;
-    if (!ctx.world.self.goal.fleeing && trait3(ctx, 231 /* ACCW */) < 2 && trait3(ctx, 39 /* FOOD */) > 3 && trait3(ctx, 213 /* AFUEL */) > 2 && ctx.world.clock - fs.began > 400) {
+    if (!ctx.world.self.goal.fleeing && trait3(ctx, 236 /* ACCW */) < 2 && trait3(ctx, 39 /* FOOD */) > 3 && trait3(ctx, 218 /* AFUEL */) > 2 && ctx.world.clock - fs.began > 400) {
       ctx.world.self.goal.fleeing = true;
     }
   } else if (posDanger > trait3(ctx, 27 /* CURHP */) * 2) {
@@ -15897,7 +15915,7 @@ function borgCaution(ctx, flow) {
   const curhp = trait3(ctx, 27 /* CURHP */);
   const maxhp = trait3(ctx, 28 /* MAXHP */);
   const depth = trait3(ctx, 105 /* CDEPTH */);
-  if ((curhp < idiv(maxhp, 3) || curhp < idiv(maxhp, 2) && curhp < trait3(ctx, 35 /* CLEVEL */) * 3) && trait3(ctx, 231 /* ACCW */) < 3 && trait3(ctx, 214 /* AHEAL */) < 1 && depth && ctx.rng.randint0(100) < 25) {
+  if ((curhp < idiv(maxhp, 3) || curhp < idiv(maxhp, 2) && curhp < trait3(ctx, 35 /* CLEVEL */) * 3) && trait3(ctx, 236 /* ACCW */) < 3 && trait3(ctx, 219 /* AHEAL */) < 1 && depth && ctx.rng.randint0(100) < 25) {
     self.goal.leaving = true;
     self.goal.fleeing = true;
   }
@@ -15905,7 +15923,7 @@ function borgCaution(ctx, flow) {
     self.goal.leaving = true;
     self.goal.fleeing = true;
   }
-  if (trait3(ctx, 27 /* CURHP */) < idiv(trait3(ctx, 28 /* MAXHP */), 10) || posDanger > trait3(ctx, 27 /* CURHP */) && trait3(ctx, 211 /* ATELEPORT */) + trait3(ctx, 212 /* AESCAPE */) <= 2 && trait3(ctx, 27 /* CURHP */) < idiv(trait3(ctx, 28 /* MAXHP */), 4) || trait3(ctx, 215 /* AEZHEAL */) > 5 && trait3(ctx, 27 /* CURHP */) < idiv(trait3(ctx, 28 /* MAXHP */), 4) || trait3(ctx, 28 /* MAXHP */) - trait3(ctx, 27 /* CURHP */) >= 600 && fs.fightingUnique && trait3(ctx, 105 /* CDEPTH */) >= 85) {
+  if (trait3(ctx, 27 /* CURHP */) < idiv(trait3(ctx, 28 /* MAXHP */), 10) || posDanger > trait3(ctx, 27 /* CURHP */) && trait3(ctx, 216 /* ATELEPORT */) + trait3(ctx, 217 /* AESCAPE */) <= 2 && trait3(ctx, 27 /* CURHP */) < idiv(trait3(ctx, 28 /* MAXHP */), 4) || trait3(ctx, 220 /* AEZHEAL */) > 5 && trait3(ctx, 27 /* CURHP */) < idiv(trait3(ctx, 28 /* MAXHP */), 4) || trait3(ctx, 28 /* MAXHP */) - trait3(ctx, 27 /* CURHP */) >= 600 && fs.fightingUnique && trait3(ctx, 105 /* CDEPTH */) >= 85) {
     const c = borgQuaffPotion(ctx, SVAL.potion.star_healing) ?? borgQuaffPotion(ctx, SVAL.potion.healing) ?? borgQuaffPotion(ctx, SVAL.potion.life);
     if (c) return c;
   }
@@ -16629,9 +16647,9 @@ function borgLeaveLevel(ctx, session, bored) {
   }
   if (T(ctx, 106 /* MAXDEPTH */) >= T(ctx, 105 /* CDEPTH */) + 10 && T(ctx, 105 /* CDEPTH */) <= 12 && timeAway > 3500)
     g.rising = true;
-  if (!w.facts.vaultOnLevel && T(ctx, 264 /* PREP_BIG_FIGHT */) && (T(ctx, 215 /* AEZHEAL */) >= 3 || T(ctx, 216 /* ALIFE */) >= 1))
+  if (!w.facts.vaultOnLevel && T(ctx, 269 /* PREP_BIG_FIGHT */) && (T(ctx, 220 /* AEZHEAL */) >= 3 || T(ctx, 221 /* ALIFE */) >= 1))
     g.rising = true;
-  if (T(ctx, 105 /* CDEPTH */) === 99 && T(ctx, 263 /* SAURON_DEAD */) && self.readyMorgoth !== 1) dir = -1;
+  if (T(ctx, 105 /* CDEPTH */) === 99 && T(ctx, 268 /* SAURON_DEAD */) && self.readyMorgoth !== 1) dir = -1;
   if (T(ctx, 107 /* KING */)) dir = 1;
   if (T(ctx, 105 /* CDEPTH */) < 100 && borgPrepared(ctx, 99) === null) dir = 1;
   if (!dir && g.rising) dir = -1;
@@ -17014,7 +17032,7 @@ function borgThinkDungeon(ctx, session) {
     const dn = flow.toStairs(ctx, true, GOAL_FLEE, false, false);
     if (dn) return dn;
   }
-  if (!T(ctx, 107 /* KING */) && w.facts.morgothOnLevel && !dg.morgothPosition && T(ctx, 230 /* AGLYPH */) >= 10 && !T(ctx, 112 /* ISBLIND */) && !T(ctx, 114 /* ISCONFUSED */)) {
+  if (!T(ctx, 107 /* KING */) && w.facts.morgothOnLevel && !dg.morgothPosition && T(ctx, 235 /* AGLYPH */) >= 10 && !T(ctx, 112 /* ISBLIND */) && !T(ctx, 114 /* ISCONFUSED */)) {
     const flowMisc = borgFlowOld(ctx, st2, GOAL_MISC);
     if (flowMisc) return flowMisc;
     const glyph = flow.toGlyph(ctx);
@@ -18681,6 +18699,13 @@ function frameFromRecords(race, cls) {
   const r = statsOf(race);
   const c = statsOf(cls);
   const frame = { statAdj: r.map((v, i) => v + (c[i] ?? 0)) };
+  const values = race?.["values"];
+  if (Array.isArray(values)) {
+    for (const value of values) {
+      const acid = typeof value === "string" ? /^RES_ACID\[(-?\d+)\]$/u.exec(value) : null;
+      if (acid) frame.acidResistance = Number(acid[1]) > 0;
+    }
+  }
   const magic = cls?.["magic"];
   if (magic !== null && typeof magic === "object" && !Array.isArray(magic)) {
     const m = magic;

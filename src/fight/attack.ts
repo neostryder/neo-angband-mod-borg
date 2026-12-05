@@ -145,7 +145,12 @@ export function borgThrustDamageOne(ctx: BorgContext, i: number): number {
   let mult = 1;
   if (
     (trait(ctx, BI.WS_ANIMAL) && rf(facts, "ANIMAL")) ||
-    (trait(ctx, BI.WS_EVIL) && rf(facts, "EVIL"))
+    (trait(ctx, BI.WS_EVIL) && rf(facts, "EVIL")) ||
+    (trait(ctx, BI.WB_ACID2) && !rf(facts, "IM_ACID")) ||
+    (trait(ctx, BI.WB_FIRE2) && !rf(facts, "IM_FIRE")) ||
+    (trait(ctx, BI.WB_COLD2) && !rf(facts, "IM_COLD")) ||
+    (trait(ctx, BI.WB_POIS2) && !rf(facts, "IM_POIS")) ||
+    (trait(ctx, BI.WB_ELEC2) && !rf(facts, "IM_ELEC"))
   )
     mult = 2;
   if (

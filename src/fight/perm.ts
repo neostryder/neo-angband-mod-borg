@@ -221,7 +221,7 @@ function auxSmiteEvil(ctx: BorgContext, fs: FightState): number {
 
 function auxVenom(ctx: BorgContext, fs: FightState): number {
   const fa = failAllowed(ctx, fs, 5);
-  if (ctx.world.self.temp.venom || trait(ctx, BI.WB_POIS)) return 0;
+  if (ctx.world.self.temp.venom || trait(ctx, BI.WB_POIS2) || trait(ctx, BI.WB_POIS)) return 0;
   if (trait(ctx, BI.ISBLIND) || trait(ctx, BI.ISCONFUSED)) return 0;
   if (!borgSpellOkayFail(ctx, Spell.VENOM, fa)) return 0;
   /* perm.c:543 upstream reads SMITE_EVIL's cost here (a known quirk, preserved). */
