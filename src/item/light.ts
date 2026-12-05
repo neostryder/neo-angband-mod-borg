@@ -209,10 +209,10 @@ export function borgCheckLightOnly(
   if (self.whenCallLight !== 0 && borgT - self.whenCallLight < 7) return null;
 
   /* Decide whether it's worth lighting (light.c:139). */
-  const lightRadius = trait(ctx, BI.LIGHT);
-  if (lightRadius === 1) {
+  // borg_check_light_only (559d1c5d1) uses the corner scan up to strength two.
+  if (trait(ctx, BI.LIGHT) <= 2) {
     if (cornerScan(ctx) > 2) return null;
-  } else if (lightRadius > 1) {
+  } else {
     if (litFloorScan(ctx, 2) < 11) return null;
   }
 
