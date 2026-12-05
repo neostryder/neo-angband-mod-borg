@@ -87,7 +87,11 @@ export function createBridge(mod: ModApi2): Bridge {
       identities = await monsterIdentities(mod);
       feed = await watchMessages(mod);
       if (onRunEnd) {
-        const result = await mod.events.on("run-end", onRunEnd);
+        const result = await mod.events.on("run-end", (event) => {
+          // borg_reincarnate_start (061b3f382) drops reactions from the character that died.
+          if (event.report?.outcome === "death") feed?.drain();
+          return onRunEnd(event);
+        });
         if (result.ok) endSubscription = result.value;
       }
     },
