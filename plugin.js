@@ -1365,7 +1365,8 @@ function borgCaveFloorGrid(ag) {
 function borgCaveFloorBold(world, y, x) {
   if (!inBoundsFully(x, y)) return false;
   const ag = world.map.at(x, y);
-  return ag.feat === FEAT.FLOOR || ag.trap || ag.feat === FEAT.LESS || ag.feat === FEAT.MORE || ag.feat === FEAT.BROKEN || ag.feat === FEAT.OPEN;
+  return ag.feat === FEAT.FLOOR || ag.trap || ag.feat === FEAT.LESS || ag.feat === FEAT.MORE || ag.feat === FEAT.BROKEN || ag.feat === FEAT.PASS_RUBBLE || // borg_cave_floor_bold (c7f6229ac) allows passable rubble.
+  ag.feat === FEAT.OPEN;
 }
 function featIsShop(feat) {
   return feat >= FEAT.STORE_GENERAL && feat <= FEAT.HOME;
@@ -1753,7 +1754,8 @@ function squareInBoundsFully(x, y) {
 function borgCaveFloorBold2(world, y, x) {
   if (!squareInBoundsFully(x, y)) return false;
   const g = world.map.at(x, y);
-  return g.feat === FEAT.FLOOR || g.trap || g.feat === FEAT.LESS || g.feat === FEAT.MORE || g.feat === FEAT.BROKEN || g.feat === FEAT.OPEN;
+  return g.feat === FEAT.FLOOR || g.trap || g.feat === FEAT.LESS || g.feat === FEAT.MORE || g.feat === FEAT.BROKEN || g.feat === FEAT.PASS_RUBBLE || // borg_cave_floor_bold (c7f6229ac) allows passable rubble.
+  g.feat === FEAT.OPEN;
 }
 function borgCaveFloorGrid2(ag) {
   return ag.feat === FEAT.NONE || ag.feat === FEAT.FLOOR || ag.feat === FEAT.OPEN || ag.feat === FEAT.MORE || ag.feat === FEAT.LESS || ag.feat === FEAT.BROKEN || ag.feat === FEAT.PASS_RUBBLE || ag.feat === FEAT.LAVA;
@@ -11260,9 +11262,10 @@ function lightBeamDirection(ctx, d, playerHas2) {
     if (dy < 0 && yy <= 0 || dy > 0 && yy >= AUTO_MAX_Y || dx < 0 && xx <= 0 || dx > 0 && xx >= AUTO_MAX_X) continue;
     blocked = false;
     const ag = ctx.world.map.at(xx, yy);
-    const bold = borgCaveFloorBold(ctx.world, yy, xx);
     for (let i = candidate === 4 ? 1 : 0; i <= radius; i++) {
-      if (borgCaveFloorBold(ctx.world, y + dy * i, x + dx * i) && !bold && ag.feat < FEAT.SECRET && ag.feat !== FEAT.CLOSED && !blocked) {
+      const iy = y + dy * i;
+      const ix = x + dx * i;
+      if (ag.feat === FEAT.NONE && (borgCaveFloorBold(ctx.world, iy, ix) || ctx.world.map.at(ix, iy).feat === FEAT.NONE)) {
         dir = candidate;
       } else {
         dir = 5;
@@ -11271,7 +11274,7 @@ function lightBeamDirection(ctx, d, playerHas2) {
       }
     }
   }
-  if (!spellOkay || blocked || dir === 2 && [18, 19, 29, 30, 40, 41, 51, 52].includes(y) || dir === 8 && [13, 14, 24, 25, 35, 36, 46, 47].includes(y)) return 5;
+  if (!spellOkay || blocked || (dir === 2 || dir === 8) && y > PANEL_HGT - 2) return 5;
   return dir;
 }
 
@@ -14775,7 +14778,7 @@ function auxInviso(ctx, fs, p1) {
 }
 function auxLbeam(ctx, fs, p1) {
   if (screwed(ctx)) return 0;
-  if (ctx.world.clock > ctx.world.self.temp.needSeeInvis + 2) return 0;
+  if (ctx.world.clock - ctx.world.self.temp.needSeeInvis < 48) return 0;
   const y = ctx.world.self.c.y;
   const x = ctx.world.self.c.x;
   const f = (yy, xx) => borgCaveFloorBold2(ctx.world, yy, xx);

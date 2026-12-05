@@ -737,7 +737,8 @@ function auxInviso(ctx: BorgContext, fs: FightState, p1: number): number {
 /* ---- light beam to spot lurkers (defend.c:2740) ---- */
 function auxLbeam(ctx: BorgContext, fs: FightState, p1: number): number {
   if (screwed(ctx)) return 0;
-  if (ctx.world.clock > ctx.world.self.temp.needSeeInvis + 2) return 0;
+  // borg_defend_aux_lbeam (c7f6229ac) leaves recent threats to immediate detection.
+  if (ctx.world.clock - ctx.world.self.temp.needSeeInvis < 48) return 0;
   const y = ctx.world.self.c.y;
   const x = ctx.world.self.c.x;
   const f = (yy: number, xx: number) => borgCaveFloorBold(ctx.world, yy, xx);

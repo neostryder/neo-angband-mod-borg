@@ -25,7 +25,7 @@ import { TV, SVAL } from "./svals.js";
 import type { ItemDeps } from "./deps.js";
 import { trait, borgSlot, clockOf } from "./deps.js";
 import { hasFlag } from "../trait/item-util.js";
-import { panelCol, panelRow, type DetectKind } from "../world/panel.js";
+import { PANEL_HGT, panelCol, panelRow, type DetectKind } from "../world/panel.js";
 import { BORG_LIGHT, AUTO_MAX_X, AUTO_MAX_Y } from "../world/grid.js";
 import { FEAT, borgCaveFloorGrid, borgCaveFloorBold, inBoundsFully, ddx_ddd, ddy_ddd } from "../flow/flow-consts.js";
 import {
@@ -510,10 +510,12 @@ function lightBeamDirection(
       (dx < 0 && xx <= 0) || (dx > 0 && xx >= AUTO_MAX_X)) continue;
     blocked = false;
     const ag = ctx.world.map.at(xx, yy);
-    const bold = borgCaveFloorBold(ctx.world, yy, xx);
+    // borg_light_beam (c7f6229ac): an unknown corridor can extend through unknown interior grids.
     for (let i = candidate === 4 ? 1 : 0; i <= radius; i++) {
-      if (borgCaveFloorBold(ctx.world, y + dy * i, x + dx * i) && !bold &&
-        ag.feat < FEAT.SECRET && ag.feat !== FEAT.CLOSED && !blocked) {
+      const iy = y + dy * i;
+      const ix = x + dx * i;
+      if (ag.feat === FEAT.NONE &&
+        (borgCaveFloorBold(ctx.world, iy, ix) || ctx.world.map.at(ix, iy).feat === FEAT.NONE)) {
         dir = candidate;
       } else {
         dir = 5;
@@ -522,8 +524,6 @@ function lightBeamDirection(
       }
     }
   }
-  if (!spellOkay || blocked ||
-    (dir === 2 && [18, 19, 29, 30, 40, 41, 51, 52].includes(y)) ||
-    (dir === 8 && [13, 14, 24, 25, 35, 36, 46, 47].includes(y))) return 5;
+  if (!spellOkay || blocked || ((dir === 2 || dir === 8) && y > PANEL_HGT - 2)) return 5;
   return dir;
 }
