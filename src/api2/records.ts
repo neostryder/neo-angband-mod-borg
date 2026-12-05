@@ -169,6 +169,7 @@ export async function magicRecords(
 ): Promise<{ bookKind: NonNullable<BorgContext["bookKind"]>; spellEffect: NonNullable<BorgContext["spellEffect"]> }> {
   const [objects, classes] = await Promise.all([valueOf(api.content.boundRecords("object")), valueOf(api.content.records("class"))]);
   const kinds = new Map<string, { tval: number; sval: number }>();
+  const dungeonBooks = new Set<string>();
   const counts = new Map<number, number>();
   const spells = new Map<string, { name: string; aim: boolean }>();
   const effectAim = new Map(effects.map((effect) => [effect.name, effect.aim]));
@@ -185,6 +186,7 @@ export async function magicRecords(
     let sidx = 0;
     for (const book of Array.isArray(cls["book"]) ? cls["book"] : []) {
       if (book === null || typeof book !== "object" || Array.isArray(book)) continue;
+      if (book["quality"] === "dungeon") dungeonBooks.add(`${String(cls["name"])}:${String(book["name"])}`);
       for (const spell of Array.isArray(book["spell"]) ? book["spell"] : []) {
         if (spell === null || typeof spell !== "object" || Array.isArray(spell)) continue;
         /* The C stores the first effect, including RANDOM (borg-magic.c:759). */
@@ -198,7 +200,10 @@ export async function magicRecords(
     }
   }
   return {
-    bookKind: (tval, name) => kinds.get(`${String(tval)}:${name}`) ?? null,
+    bookKind: (tval, name, cls) => {
+      const kind = kinds.get(`${String(tval)}:${name}`) ?? null;
+      return kind === null || cls === undefined ? kind : { ...kind, dungeon: dungeonBooks.has(`${cls}:${name}`) };
+    },
     spellEffect: (cls, sidx) => spells.get(`${cls}:${String(sidx)}`) ?? null,
   };
 }

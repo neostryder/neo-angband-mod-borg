@@ -7738,7 +7738,7 @@ function borgNotice(ctx, opts = {}) {
   };
   borgNoticePlayer(c);
   borgNoticeEquipment(c);
-  borgNoticeInventory(c);
+  borgNoticeInventory(c, ctx);
   finishNotice(c);
   ctx.world.self.trait = t;
   if (opts.noticeSwap ?? true) {
@@ -8207,10 +8207,11 @@ function applyCurses(t, item) {
     }
   }
 }
-function borgNoticeInventory(c) {
+function borgNoticeInventory(c, ctx) {
   const { t, d, inven, R: R2 } = c;
   const sv = R2.svals;
   const equip = c.equip;
+  const books = ctx.view.spellbooks().slice(0, d.amtBook.length).map((book) => ctx.bookKind?.(book.tval, book.name));
   for (let i = 0; i < PACK_SIZE - t[158 /* QUIVER_SLOTS */]; i++) {
     const item = inven[i];
     if (!present(item)) {
@@ -8225,6 +8226,10 @@ function borgNoticeInventory(c) {
     if (borgItemNoteNeedsId(item)) t[254 /* ALL_NEED_ID */] = t[254 /* ALL_NEED_ID */] + 1;
     noticeCurse(c, item, BORG_INVEN);
     creditHas(c, item);
+    if (item.aware && (!isCursed(item) || item.artifact || R2.uncursable(item))) {
+      const book = books.findIndex((kind) => kind?.tval === item.tval && kind.sval === item.sval);
+      if (book >= 0) d.amtBook[book] = d.amtBook[book] + item.number;
+    }
     switch (item.tval) {
       case TV_MUSHROOM:
       case TV_FOOD:
@@ -9370,7 +9375,7 @@ function borgPower(ctx, opts = {}) {
   const cls = t[25 /* CLASS */];
   let value = 0;
   value += powerEquipment(t, d, R2, equip, cls);
-  value += powerInventory(t, d, R2, equip, cls);
+  value += powerInventory(ctx, t, d, R2, equip, cls);
   let i = 1;
   for (; i <= t[106 /* MAXDEPTH */] + 50; i++) {
     if (borgPrepared(ctx, i, opts) !== null) break;
@@ -9644,7 +9649,7 @@ function speedReward(speed, worships) {
   if (speed < 110) return (speed - 110) * 2500;
   return 0;
 }
-function powerInventory(t, d, R2, equip, cls) {
+function powerInventory(ctx, t, d, R2, equip, cls) {
   const cfg = R2.cfg;
   const H2 = R2.home;
   let value = 0;
@@ -9864,6 +9869,22 @@ function powerInventory(t, d, R2, equip, cls) {
   if (t[262 /* EMPTY */]) value += 4e3;
   if (t[106 /* MAXDEPTH */] <= 40 && t[106 /* MAXDEPTH */] >= 25 && t[45 /* GOLD */] < 1e5 && (equip[SLOT_WIELD2]?.tval ?? -1) !== TV_DIGGING2 && t[255 /* ADIGGER */] === 1)
     value += 5e3;
+  const className = ctx.view.player().cls;
+  for (const [index, book] of ctx.view.spellbooks().entries()) {
+    const copies = d.amtBook[index];
+    if (!copies) continue;
+    const spells = book.spells.slice(0, 9);
+    if (ctx.bookKind?.(book.tval, book.name, className)?.dungeon) {
+      for (const spell of spells) {
+        if (spell.level <= t[36 /* MAXCLEVEL */] && spell.mana <= t[31 /* MAXSP */]) value += 15e3;
+      }
+    } else {
+      const level = Math.min(99, ...spells.map((spell) => spell.level));
+      if (level > 5 && level >= t[36 /* MAXCLEVEL */] + 2) continue;
+      value += 5e5;
+      if (copies >= 2 && t[0 /* STR */] > 5) value += 1e4;
+    }
+  }
   if (t[260 /* WEIGHT */] > Math.trunc(t[261 /* CARRY */] / 2)) {
     value -= Math.trunc(
       (t[260 /* WEIGHT */] - Math.trunc(t[261 /* CARRY */] / 2)) / Math.trunc(t[261 /* CARRY */] / 10)
@@ -18794,6 +18815,7 @@ function itemAnalyzer(api) {
 async function magicRecords(api, effects) {
   const [objects, classes] = await Promise.all([valueOf2(api.content.boundRecords("object")), valueOf2(api.content.records("class"))]);
   const kinds = /* @__PURE__ */ new Map();
+  const dungeonBooks = /* @__PURE__ */ new Set();
   const counts = /* @__PURE__ */ new Map();
   const spells = /* @__PURE__ */ new Map();
   const effectAim = new Map(effects.map((effect) => [effect.name, effect.aim]));
@@ -18808,6 +18830,7 @@ async function magicRecords(api, effects) {
     let sidx = 0;
     for (const book of Array.isArray(cls["book"]) ? cls["book"] : []) {
       if (book === null || typeof book !== "object" || Array.isArray(book)) continue;
+      if (book["quality"] === "dungeon") dungeonBooks.add(`${String(cls["name"])}:${String(book["name"])}`);
       for (const spell of Array.isArray(book["spell"]) ? book["spell"] : []) {
         if (spell === null || typeof spell !== "object" || Array.isArray(spell)) continue;
         const effect = Array.isArray(spell["effect"]) ? spell["effect"][0] : null;
@@ -18820,7 +18843,10 @@ async function magicRecords(api, effects) {
     }
   }
   return {
-    bookKind: (tval, name) => kinds.get(`${String(tval)}:${name}`) ?? null,
+    bookKind: (tval, name, cls) => {
+      const kind = kinds.get(`${String(tval)}:${name}`) ?? null;
+      return kind === null || cls === void 0 ? kind : { ...kind, dungeon: dungeonBooks.has(`${cls}:${name}`) };
+    },
     spellEffect: (cls, sidx) => spells.get(`${cls}:${String(sidx)}`) ?? null
   };
 }

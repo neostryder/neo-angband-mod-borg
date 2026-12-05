@@ -11,7 +11,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import type { AgentView, ItemView, StoreItemView, SpellbookView } from "@rpgm-tools/neo-angband-core";
+import type { AgentView, ItemView, StoreItemView, SpellbookView, StoreView } from "@rpgm-tools/neo-angband-core";
 import { BorgWorld } from "./world/model.js";
 import { makeScenarioView, makeFakeActions } from "./harness.js";
 import { makeBorgRng } from "./rng.js";
@@ -25,6 +25,10 @@ import { borgFlowKillAim } from "./flow/flow-kill.js";
 import { borgAttack } from "./fight/attack.js";
 import { getFightState } from "./fight/state.js";
 import { borgNotice } from "./trait/trait.js";
+import { borgPower } from "./trait/power.js";
+import { getDerived } from "./trait/state.js";
+import { borgThinkHomeSellUseful, borgThinkShopSellUseless } from "./store/sell.js";
+import { borgDropSlow } from "./item/junk-space.js";
 import { perceive, makePerceiveMemo } from "./perceive.js";
 import { makeCoreResolvers } from "./resolvers.js";
 import { primeSession } from "./think-session.js";
@@ -185,6 +189,77 @@ describe("the loadout seam reaches the wear decision", () => {
     /* And with no seam, the same scenario emits nothing. */
     const bare = primed({}, [candidate], 1000);
     expect(borgWearStuff(bare.ctx, buildItemDeps(bare.session))).toBeNull();
+  });
+});
+
+describe("carried class book power and store decisions", () => {
+  const own = item({ handle: 12, tval: TV.MAGIC_BOOK, sval: 1, value: 25, weight: 0 });
+  const foreign = item({ ...own, handle: 13, tval: TV.PRAYER_BOOK });
+  const dungeon = item({ ...own, handle: 14, sval: 2 });
+  const book = (bidx: number, spells: [number, number][]): SpellbookView => ({
+    tval: TV.MAGIC_BOOK, name: String(bidx), realm: "arcane",
+    spells: spells.map(([level, mana], i) => ({
+      name: "fixture", sidx: bidx * 9 + i, bidx, level, mana, fail: 0,
+      learned: false, worked: false, forgotten: false, studyEligible: false, infoLine: "",
+    })),
+  });
+
+  function mage(pack: ItemView[], books = [book(0, [[1, 1]]), book(1, [[1, 2], [2, 2], [1, 3]])], maxLevel = 1) {
+    const resolvers = makeCoreResolvers({ bookKind: (tval, name) => ({ tval, sval: Number(name) + 1, dungeon: name === "1" }) });
+    const { ctx, session } = primed(resolvers, pack);
+    const base = makeScenarioView({ player: { cls: "Mage", level: 1, maxLevel, maxSp: 2 } });
+    const shop: StoreView = { feat: 0, featName: "Bookstore", isHome: false, owner: { name: "owner", purse: 1000 }, stock: [] };
+    ctx.bookKind = resolvers.bookKind;
+    ctx.view = {
+      ...ctx.view, player: base.player, spellbooks: () => books,
+      stores: () => [shop, shop, shop, shop, { ...shop, featName: "Home", isHome: true }],
+      simulateLoadout: (change) => {
+        const after = pack.flatMap((entry) => {
+          const number = entry.number - (change.release?.find((ref) => ref.handle === entry.handle)?.number ?? 0);
+          return number > 0 ? [{ ...entry, number }] : [];
+        });
+        return { after: { player: base.player(), equipment: [], inventory: after } } as unknown as ReturnType<NonNullable<AgentView["simulateLoadout"]>>;
+      },
+    };
+    borgNotice(ctx);
+    borgPower(ctx);
+    return { ctx, session, deps: buildStoreDeps(session) };
+  }
+
+  it("keeps a Mage's only starting book through HOME, retail, and junk decisions", () => {
+    const { ctx, session, deps } = mage([own]);
+    expect(getDerived(ctx.world).amtBook[0]).toBe(1);
+    expect(ctx.world.self.power - deps.sellHomeBadEval!(ctx, own)).toBe(500000);
+    expect(borgThinkHomeSellUseful(ctx, deps).chosen).toBe(false);
+    expect(borgThinkShopSellUseless(ctx, deps)).toBe(false);
+    ctx.world.self.trait[BI.CDEPTH] = 1;
+    ctx.world.self.trait[BI.SPEED] = 109;
+    expect(borgDropSlow(ctx, buildItemDeps(session))).toBeNull();
+    expect(getDerived(ctx.world).amtBook[0]).toBe(1);
+  });
+
+  it("counts split stacks, rewards only two town copies, and skips foreign books", () => {
+    const { ctx, deps } = mage([own, { ...own, handle: 15, number: 2 }, foreign]);
+    expect(getDerived(ctx.world).amtBook.slice(0, 2)).toEqual([3, 0]);
+    expect(deps.sellHomeBadEval!(ctx, own)).toBe(ctx.world.self.power);
+    expect(borgThinkHomeSellUseful(ctx, deps).chosen).toBe(true);
+    const base = mage([]).ctx.world.self.power;
+    ctx.world.self.trait[BI.STR] = 6;
+    expect(borgPower(ctx) - base).toBe(510000);
+    ctx.world.self.trait[BI.STR] = 5;
+    expect(borgPower(ctx) - base).toBe(500000);
+    const other = mage([foreign]);
+    expect(other.ctx.world.self.power).toBe(base);
+    expect(borgThinkShopSellUseless(other.ctx, other.deps)).toBe(true);
+  });
+
+  it("values dungeon spells by max level and mana and skips difficult town books", () => {
+    const base = mage([]).ctx.world.self.power;
+    const { ctx } = mage([{ ...dungeon, number: 2 }]);
+    expect(ctx.world.self.power - base).toBe(15000);
+    expect(mage([own], [book(0, [[6, 1]])]).ctx.world.self.power).toBe(base);
+    const easier = [book(0, [[6, 1]])];
+    expect(mage([own], easier, 5).ctx.world.self.power - mage([], easier, 5).ctx.world.self.power).toBe(500000);
   });
 });
 
