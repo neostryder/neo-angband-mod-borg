@@ -5137,10 +5137,10 @@ var BEST_SLOTS = [
   "light",
   "amulet"
 ];
-function borgBestStuff(ctx, shopNum, d, stores) {
+function borgBestStuff(ctx, shopNum, inStore, d, stores) {
   if (shopNum !== BORG_HOME) return null;
   const goal = ctx.world.self.goal;
-  if (goal.doBest) {
+  if (goal.doBest && inStore) {
     if (borgHomeFull(ctx, stores) || borgInventoryFull(ctx, stores)) return null;
     const pack = packItems(ctx);
     const home = homeWares(ctx);
@@ -5202,20 +5202,22 @@ function borgBestStuff(ctx, shopNum, d, stores) {
     if (choice.home) {
       if (worn?.number) {
         if (borgHomeFull(ctx, stores)) continue;
-        return ctx.act.shopSell(worn.handle, worn.number);
+        return inStore ? ctx.act.shopSell(worn.handle, worn.number) : ctx.act.hold();
       }
       if (borgInventoryFull(ctx, stores)) continue;
       const item2 = homeWares(ctx).find(matches);
       if (!item2) return null;
+      if (!inStore) return ctx.act.hold();
       choice.home = false;
       return ctx.act.shopBuy(item2.index, 1);
     }
     if (worn?.number) {
       if (borgInventoryFull(ctx, stores)) continue;
-      return ctx.act.takeoff(worn.handle);
+      return inStore ? ctx.act.shopExit() : ctx.act.takeoff(worn.handle);
     }
     const item = [...packItems(ctx), ...ctx.view.equipment().filter((entry) => entry !== null)].find(matches);
     if (!item) return null;
+    if (inStore) return ctx.act.shopExit();
     plan[n] = null;
     return ctx.act.wear(item.handle);
   }
@@ -5407,6 +5409,7 @@ function createFlowState(hooks = defaultFlowHooks()) {
   return {
     cost: new Uint8Array(DATA_SIZE),
     flow: new Uint8Array(DATA_SIZE),
+    shopEntry: -1,
     hard,
     know: new Uint8Array(DATA_SIZE),
     icky: new Uint8Array(DATA_SIZE),
@@ -5493,9 +5496,10 @@ function borgFlowClear(flow) {
   flow.flowHead = 0;
   flow.flowTail = 0;
 }
-function borgFlowEnqueueGrid(ctx, flow, y, x) {
+function borgFlowEnqueueGrid(ctx, flow, y, x, enterShop = false) {
   const w = ctx.world;
   const gi = dataIdx(x, y);
+  if (!enterShop && featIsShop(w.map.at(x, y).feat)) return;
   if (flow.icky[gi]) return;
   if (!flow.know[gi]) {
     flow.know[gi] = 1;
@@ -5568,8 +5572,7 @@ function borgFlowSpread(ctx, flow, depth, optimize, avoid, tunneling, stairIdx, 
         if (!twitchy && trait(w, 39 /* FOOD */) >= 2 && trait(w, 36 /* MAXCLEVEL */) < 5)
           continue;
       }
-      if (w.self.goal.shop >= 0 && featIsShop(ag.feat) && ag.store !== w.self.goal.shop && y !== w.self.c.y && x !== w.self.c.x)
-        continue;
+      if (featIsShop(ag.feat) && (x !== w.self.c.x || y !== w.self.c.y)) continue;
       if (ag.trap && !ag.glyph && !twitchy) {
         if (trait(w, 27 /* CURHP */) < 60) continue;
         if (trait(w, 54 /* DISP */) < 30 && trait(w, 35 /* CLEVEL */) < 20) continue;
@@ -5600,11 +5603,12 @@ function borgFlowSpread(ctx, flow, depth, optimize, avoid, tunneling, stairIdx, 
   flow.flowHead = 0;
   flow.flowTail = 0;
 }
-function borgFlowCommit(ctx, flow, why) {
+function borgFlowCommit(ctx, flow, why, shopEntry = -1) {
   const w = ctx.world;
   const cost = flow.cost[dataIdx(w.self.c.x, w.self.c.y)];
   if (cost >= 250) return false;
   flow.flow.set(flow.cost);
+  flow.shopEntry = shopEntry;
   w.self.goal.type = why;
   return true;
 }
@@ -5771,7 +5775,9 @@ function borgFlowOld(ctx, flow, why) {
       const x = w.self.c.x + ddx_ddd[i];
       const y = w.self.c.y + ddy_ddd[i];
       if (!w.map.inBounds(x, y)) continue;
-      const c = flow.flow[dataIdx(x, y)] * 10;
+      const grid = dataIdx(x, y);
+      if (featIsShop(w.map.at(x, y).feat) && flow.shopEntry !== grid) continue;
+      const c = flow.flow[grid] * 10;
       if (c > bC) continue;
       if (x > AUTO_MAX_X - 1 || x < 1 || y > AUTO_MAX_Y - 1 || y < 1) continue;
       if (c < bC) bN = 0;
@@ -6191,9 +6197,9 @@ function borgFlowShopEntry(ctx, flow, i) {
     return ctx.act.hold();
   }
   borgFlowClear(flow);
-  borgFlowEnqueueGrid(ctx, flow, y, x);
+  borgFlowEnqueueGrid(ctx, flow, y, x, true);
   borgFlowSpread(ctx, flow, 250, true, false, false, -1, false);
-  if (!borgFlowCommit(ctx, flow, GOAL_MISC)) return null;
+  if (!borgFlowCommit(ctx, flow, GOAL_MISC, dataIdx(x, y))) return null;
   return borgFlowOld(ctx, flow, GOAL_MISC);
 }
 function borgFlowLight(ctx, flow, why) {
@@ -6369,6 +6375,7 @@ function borgTwitchy(ctx, flow) {
     w.self.goal.g.y = gy;
     if (!inBoundsFully(gx, gy)) continue;
     const grid = w.map.at(gx, gy);
+    if (featIsShop(grid.feat)) continue;
     if (grid.feat >= FEAT.SECRET && grid.feat <= FEAT.PERM) continue;
     if (grid.kill && trait(w, 113 /* ISAFRAID */)) continue;
     break;
@@ -6381,6 +6388,7 @@ function borgTwitchy(ctx, flow) {
       const ly = w.self.c.y + ddy[dir];
       if (!inBoundsFully(lx, ly)) continue;
       const grid = w.map.at(lx, ly);
+      if (featIsShop(grid.feat)) continue;
       if (grid.feat >= FEAT.SECRET && grid.feat <= FEAT.PERM) {
         if (!trait(w, 113 /* ISAFRAID */) || grid.feat === FEAT.PERM) continue;
       }
@@ -10819,19 +10827,25 @@ function borgChooseShop(ctx, d) {
   }
   return false;
 }
+function borgShopEquipment(ctx, shopNum, inStore, d, wearDeps) {
+  const best = borgBestStuff(ctx, shopNum, inStore, wearDeps, d);
+  if (best) return best;
+  const weapon = ctx.view.equipment()[0];
+  if (weapon?.tval !== TV.DIGGING || weapon.artifact) return null;
+  const panel = ctx.world.self.timeThisPanel;
+  const wear = borgWearStuff(ctx, wearDeps);
+  if (!wear || !inStore) return wear;
+  ctx.world.self.timeThisPanel = panel;
+  return ctx.act.shopExit();
+}
 function borgThinkStore(ctx, shopNum, d, wearDeps) {
   if (ctx.world.clock >= 2e4 && ctx.world.clock <= 20010) {
     return ctx.act.shopExit();
   }
   d?.mem?.visited.add(shopNum);
   borgNotice(ctx);
-  const best = borgBestStuff(ctx, shopNum, wearDeps, d);
-  if (best) return best;
-  const weapon = ctx.view.equipment()[0];
-  if (weapon?.tval === TV.DIGGING && !weapon.artifact) {
-    const wear = borgWearStuff(ctx, wearDeps);
-    if (wear) return wear;
-  }
+  const equipment2 = borgShopEquipment(ctx, shopNum, true, d, wearDeps);
+  if (equipment2) return equipment2;
   if (borgChooseShop(ctx, d)) {
     const sell = borgThinkShopSell(ctx, shopNum, d);
     if (sell) return sell;
@@ -17436,6 +17450,14 @@ function think(ctx) {
     return borgThinkStore(ctx, shopNum, buildStoreDeps(session), buildItemDeps(session));
   }
   ctx.world.self.inShop = false;
+  const feat = ctx.world.map.at(p.grid.x, p.grid.y).feat;
+  if (featIsShop(feat)) {
+    const shop = ctx.view.stores().findIndex((store2) => store2.feat === feat);
+    if (shop >= 0) {
+      const equipment2 = borgShopEquipment(ctx, shop, false, buildStoreDeps(session), buildItemDeps(session));
+      if (equipment2) return equipment2;
+    }
+  }
   return borgThinkDungeon(ctx, session);
 }
 
@@ -19330,8 +19352,10 @@ function createTick(bridge2, borg) {
     const world = await bridge2.readWorld();
     if (world === null) return;
     let facade = createActFacade();
-    let command = borg.controller(world.view, facade.act);
-    for (let pass = 0; pass < MAX_EXTRA_PASSES && bridge2.loadoutsPending(); pass++) {
+    const shopNum = world.facts.shopnum;
+    const canDecide = input.phase === "play" || shopNum !== null && shopNum >= 0;
+    let command = canDecide ? borg.controller(world.view, facade.act) : facade.act.shopExit();
+    for (let pass = 0; canDecide && pass < MAX_EXTRA_PASSES && bridge2.loadoutsPending(); pass++) {
       if (await bridge2.settleLoadouts() === 0) break;
       borg.rewind();
       facade = createActFacade();

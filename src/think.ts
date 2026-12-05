@@ -24,7 +24,8 @@ import {
   buildStoreDeps,
   buildItemDeps,
 } from "./think-session.js";
-import { borgThinkStore } from "./store/index.js";
+import { borgShopEquipment, borgThinkStore } from "./store/think-store.js";
+import { featIsShop } from "./flow/flow-consts.js";
 import { borgThinkDungeon } from "./think-ladder.js";
 
 /** Keypad direction (1-9, 5 = center) from a signed (dx, dy) step. */
@@ -65,6 +66,15 @@ export function think(ctx: BorgContext): AgentCommand | null {
     return borgThinkStore(ctx, shopNum, buildStoreDeps(session), buildItemDeps(session));
   }
   ctx.world.self.inShop = false;
+
+  const feat = ctx.world.map.at(p.grid.x, p.grid.y).feat;
+  if (featIsShop(feat)) {
+    const shop = ctx.view.stores().findIndex((store) => store.feat === feat);
+    if (shop >= 0) {
+      const equipment = borgShopEquipment(ctx, shop, false, buildStoreDeps(session), buildItemDeps(session));
+      if (equipment) return equipment;
+    }
+  }
 
   /* Dungeon / town ladder (borg-think.c:466). */
   return borgThinkDungeon(ctx, session);

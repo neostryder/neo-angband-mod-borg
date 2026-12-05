@@ -155,6 +155,27 @@ export function borgChooseShop(ctx: BorgContext, d?: StoreDeps): boolean {
   return false;
 }
 
+/** borg_think_store checks for equipment changes before trading. */
+export function borgShopEquipment(
+  ctx: BorgContext,
+  shopNum: number,
+  inStore: boolean,
+  d: StoreDeps | undefined,
+  wearDeps: WearDeps | undefined,
+): AgentCommand | null {
+  const best = borgBestStuff(ctx, shopNum, inStore, wearDeps, d);
+  if (best) return best;
+
+  /* A digger swap needs play phase, so it waits until the shop closes. */
+  const weapon = ctx.view.equipment()[0];
+  if (weapon?.tval !== TV.DIGGING || weapon.artifact) return null;
+  const panel = ctx.world.self.timeThisPanel;
+  const wear = borgWearStuff(ctx, wearDeps);
+  if (!wear || !inStore) return wear;
+  ctx.world.self.timeThisPanel = panel;
+  return ctx.act.shopExit();
+}
+
 /**
  * borg_think_store (borg-think-store.c:286): the in-shop entry. `shopNum` is the
  * store the borg is currently inside (the C's file-scope shop_num). Returns the
@@ -174,15 +195,8 @@ export function borgThinkStore(
   d?.mem?.visited.add(shopNum);
   /* borg-think-store.c:305-310 refreshes equipment before home optimization. */
   borgNotice(ctx);
-  const best = borgBestStuff(ctx, shopNum, wearDeps, d);
-  if (best) return best;
-
-  /* borg-think-store.c:313-318 replaces only non-artifact diggers here. */
-  const weapon = ctx.view.equipment()[0];
-  if (weapon?.tval === TV.DIGGING && !weapon.artifact) {
-    const wear = borgWearStuff(ctx, wearDeps);
-    if (wear) return wear;
-  }
+  const equipment = borgShopEquipment(ctx, shopNum, true, d, wearDeps);
+  if (equipment) return equipment;
 
   if (borgChooseShop(ctx, d)) {
     /* Try to sell/stash, then to buy/retrieve (:331). */

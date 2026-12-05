@@ -18,6 +18,7 @@ import { makeBorgRng } from "../rng.js";
 import type { BorgContext } from "../context.js";
 import { BI } from "../trait/trait-index.js";
 import { TV, SVAL } from "../item/svals.js";
+import { FEAT } from "../core-api.js";
 import { think } from "../think.js";
 import { buildStoreDeps, buildThinkSession, installThinkSession } from "../think-session.js";
 import { borgNotice } from "../trait/trait.js";
@@ -514,14 +515,17 @@ function shopScenario(
   score: (change: BorgLoadoutChange) => number = () => 1000,
 ) {
   const stores = Array.from({ length: 8 }, (_, index) =>
-    store(0, index === BORG_HOME, index === shopNum ? stock : []));
+    store(FEAT.STORE_GENERAL + index, index === BORG_HOME, index === shopNum ? stock : []));
   const { ctx } = makeCtx({ inventory, equipment, stores, power: 1000 });
   ctx.world.wipeLevel(0);
   borgNotice(ctx);
   perceive(ctx.world, ctx.view, makePerceiveMemo());
-  const session = buildThinkSession({ inShop: () => shopNum, loadoutPower: (_ctx, change) => score(change) });
+  const { x, y } = ctx.view.player().grid;
+  ctx.world.map.at(x, y).feat = stores[shopNum]!.feat;
+  let inStore = true;
+  const session = buildThinkSession({ inShop: () => inStore ? shopNum : null, loadoutPower: (_ctx, change) => score(change) });
   installThinkSession(ctx.world, session);
-  return { ctx, session, inventory, equipment, stores };
+  return { ctx, session, inventory, equipment, stores, setInStore: (open: boolean) => { inStore = open; } };
 }
 
 describe("the production shop ladder", () => {
@@ -555,57 +559,67 @@ describe("the production shop ladder", () => {
   it("searches equipment combinations before shopping and executes a home plan across turns", () => {
     const old = item({ handle: 40, tval: TV.SWORD, sval: 1, value: 10 });
     const sword = ware(0, { handle: 41, tval: TV.SWORD, sval: 2, value: 100, number: 2 });
-    const boots = item({ handle: 42, tval: TV.BOOTS, value: 100 });
-    const { ctx, equipment, inventory, stores } = shopScenario(BORG_HOME, [boots], [old], [sword], (change) => {
+    const bow = item({ handle: 42, tval: TV.BOW, value: 100 });
+    const { ctx, equipment, inventory, stores, setInStore } = shopScenario(BORG_HOME, [bow], [old], [sword], (change) => {
       const choices = change.wieldAt ?? [];
       const weapon = choices.some((choice) => choice.slot === 0);
-      const feet = choices.some((choice) => choice.slot === 11);
-      return choices.length === 0 ? 1000 : weapon && feet ? 1100 : 900;
+      const launcher = choices.some((choice) => choice.slot === 1);
+      return choices.length === 0 ? 1000 : weapon && launcher ? 1100 : 900;
     });
     expect(ctx.world.self.goal.doBest).toBe(true);
-    expect(think(ctx)).toMatchObject({ code: "shop-sell", args: { handle: 40, quantity: 1 } });
+    expect(think(ctx)).toMatchObject({ code: "shop-exit" });
     expect(ctx.world.self.goal.doBest).toBe(false);
+    setInStore(false);
+    expect(think(ctx)).toMatchObject({ code: "wield", args: { handle: 42 } });
+    equipment[1] = inventory.pop()!;
+    expect(think(ctx)).toMatchObject({ code: "hold" });
+    setInStore(true);
+    expect(think(ctx)).toMatchObject({ code: "shop-sell", args: { handle: 40, quantity: 1 } });
     equipment[0] = null;
     expect(think(ctx)).toMatchObject({ code: "shop-buy", args: { index: 0, quantity: 1 } });
     stores[BORG_HOME]!.stock = [];
     inventory.push({ ...sword, handle: 99, number: 1 });
+    expect(think(ctx)).toMatchObject({ code: "shop-exit" });
+    setInStore(false);
     expect(think(ctx)).toMatchObject({ code: "wield", args: { handle: 99 } });
     equipment[0] = inventory.pop()!;
-    expect(think(ctx)).toMatchObject({ code: "wield", args: { handle: 42 } });
-    inventory.pop();
-    equipment[11] = boots;
     think(ctx);
     expect(ctx.world.self.goal.bestItems).toBeUndefined();
     expect(ctx.world.self.goal.doBest).toBe(false);
   });
 
-  it("takes off occupied equipment before wearing a carried optimal item", () => {
+  it("leaves Home before taking off gear for a carried upgrade", () => {
     const old = item({ handle: 10, tval: TV.BOOTS, sval: 1 });
     const boots = item({ handle: 11, tval: TV.BOOTS, sval: 2, value: 100 });
     const equipment = Array<ItemView | null>(12).fill(null);
     equipment[11] = old;
-    const { ctx, inventory } = shopScenario(BORG_HOME, [boots], equipment, [], (change) => change.wieldAt?.length ? 1001 : 1000);
+    const { ctx, inventory, setInStore } = shopScenario(BORG_HOME, [boots], equipment, [], (change) => change.wieldAt?.length ? 1001 : 1000);
+    expect(ctx.world.self.goal.shop).toBe(-1);
+    expect(think(ctx)).toMatchObject({ code: "shop-exit" });
+    setInStore(false);
     expect(think(ctx)).toMatchObject({ code: "takeoff", args: { handle: 10 } });
     equipment[11] = null;
     inventory.push(old);
     expect(think(ctx)).toMatchObject({ code: "wield", args: { handle: 11 } });
   });
 
-  it.each([0, BORG_HOME])("replaces a non-artifact digger in store %i before trading", (shopNum) => {
+  it.each([0, BORG_HOME])("leaves store %i before replacing a non-artifact digger", (shopNum) => {
     const sword = item({ handle: 20, tval: TV.SWORD, value: 100 });
-    const { ctx } = shopScenario(shopNum, [sword], [item({ tval: TV.DIGGING })], [], (change) => change.wield?.length ? 1100 : 1000);
+    const { ctx, setInStore } = shopScenario(shopNum, [sword], [item({ tval: TV.DIGGING })], [], (change) => change.wield?.length ? 1100 : 1000);
     ctx.world.self.goal.doBest = false;
+    expect(think(ctx)).toMatchObject({ code: "shop-exit" });
+    expect(ctx.world.self.timeThisPanel).toBe(1);
+    setInStore(false);
     expect(think(ctx)).toMatchObject({ code: "wield", args: { handle: 20 } });
     expect(ctx.world.self.timeThisPanel).toBe(2);
-    const expected = makeBorgRng(1);
-    expected.randint0(100);
-    expect(ctx.rng.randint0(100)).toBe(expected.randint0(100));
   });
 
   it("requires a pack hole before replacing a shop digger", () => {
     const sword = item({ handle: 20, tval: TV.SWORD, value: 100 });
     const pack = [sword, ...Array.from({ length: 22 }, (_, handle) => item({ handle: 100 + handle, tval: TV.FOOD }))];
-    const { ctx } = shopScenario(0, pack, [item({ tval: TV.DIGGING })], [], (change) => change.wield?.length ? 1100 : 1000);
+    const { ctx, setInStore } = shopScenario(0, pack, [item({ tval: TV.DIGGING })], [], (change) => change.wield?.length ? 1100 : 1000);
+    expect(think(ctx)).toMatchObject({ code: "shop-exit" });
+    setInStore(false);
     expect(think(ctx)?.code).not.toBe("wield");
     pack.pop();
     expect(think(ctx)).toMatchObject({ code: "wield", args: { handle: 20 } });
@@ -614,13 +628,13 @@ describe("the production shop ladder", () => {
   it.each([TV.SWORD, TV.DIGGING])("keeps ordinary weapons and artifact diggers out of the shop wear fallback (%i)", (tval) => {
     const { ctx } = shopScenario(0, [item({ handle: 20, tval: TV.SWORD, value: 100 })], [item({ tval, artifact: tval === TV.DIGGING })], [], (change) => change.wield?.length ? 1100 : 1000);
     expect(think(ctx)).toMatchObject({ code: "shop-exit" });
-    const fallback = shopScenario(0, [item({ handle: 20, tval: TV.SWORD, value: 100 })], [item({ tval: TV.DIGGING })], [], (change) => change.wield?.length ? 1100 : 1000);
-    expect(think(fallback.ctx)).toMatchObject({ code: "wield", args: { handle: 20 } });
+    expect(ctx.world.self.timeThisPanel).toBe(1);
+    expect(ctx.rng.randint0(100)).toBe(makeBorgRng(1).randint0(100));
   });
 
   it.each([20000, 20010])("leaves during clock wrap %i before optimal wear or clearing shop goals", (clock) => {
     let wrapping = true;
-    const { ctx } = shopScenario(BORG_HOME, [item({ tval: TV.BOOTS, value: 100 })], [], [], (change) => {
+    const { ctx, setInStore } = shopScenario(BORG_HOME, [item({ tval: TV.BOOTS, value: 100 })], [], [], (change) => {
       if (wrapping) throw new Error("equipment evaluation during clock wrap");
       return change.wieldAt?.length ? 1001 : 1000;
     });
@@ -631,6 +645,8 @@ describe("the production shop ladder", () => {
     expect(ctx.world.self.goal.doBest).toBe(true);
     wrapping = false;
     ctx.world.clock = 20011;
+    expect(think(ctx)).toMatchObject({ code: "shop-exit" });
+    setInStore(false);
     expect(think(ctx)).toMatchObject({ code: "wield" });
   });
 
@@ -649,10 +665,12 @@ describe("the production shop ladder", () => {
   it("uses distinct ring candidates in the C slot order and keeps the first equally good plan", () => {
     const rings = [item({ handle: 10, tval: TV.RING, sval: 1, value: 100 }), item({ handle: 11, tval: TV.RING, sval: 2, value: 100 })];
     const seen: BorgLoadoutChange[] = [];
-    const { ctx } = shopScenario(BORG_HOME, rings, [], [], (change) => {
+    const { ctx, setInStore } = shopScenario(BORG_HOME, rings, [], [], (change) => {
       seen.push(change);
       return change.wieldAt?.length === 2 ? 1100 : 1000;
     });
+    expect(think(ctx)).toMatchObject({ code: "shop-exit" });
+    setInStore(false);
     expect(think(ctx)).toMatchObject({ code: "wield", args: { handle: 10 } });
     const paired = seen.filter((change) => change.wieldAt?.length === 2);
     expect(paired[0]!.wieldAt).toEqual([
@@ -665,12 +683,14 @@ describe("the production shop ladder", () => {
 
   it("keeps home optimization pending until loadout answers arrive", () => {
     let ready = false;
-    const { ctx, session } = shopScenario(BORG_HOME, [item({ handle: 20, tval: TV.BOOTS, value: 100 })]);
+    const { ctx, session, setInStore } = shopScenario(BORG_HOME, [item({ handle: 20, tval: TV.BOOTS, value: 100 })]);
     const live = buildThinkSession({ inShop: session.resolvers.inShop!, loadoutPower: (_ctx, change) => ready ? change.wieldAt?.length ? 1001 : 1000 : null });
     installThinkSession(ctx.world, live);
     think(ctx);
     expect(ctx.world.self.goal.doBest).toBe(true);
     ready = true;
+    expect(think({ ...ctx })).toMatchObject({ code: "shop-exit" });
+    setInStore(false);
     expect(think({ ...ctx })).toMatchObject({ code: "wield", args: { handle: 20 } });
   });
 });

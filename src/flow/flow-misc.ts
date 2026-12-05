@@ -489,10 +489,10 @@ export function borgFlowShopEntry(ctx: BorgContext, flow: FlowState, i: number):
   }
 
   borgFlowClear(flow);
-  borgFlowEnqueueGrid(ctx, flow, y, x);
+  borgFlowEnqueueGrid(ctx, flow, y, x, true);
   borgFlowSpread(ctx, flow, 250, true, false, false, -1, false);
 
-  if (!borgFlowCommit(ctx, flow, GOAL_MISC)) return null;
+  if (!borgFlowCommit(ctx, flow, GOAL_MISC, dataIdx(x, y))) return null;
   return borgFlowOld(ctx, flow, GOAL_MISC);
 }
 
@@ -731,6 +731,7 @@ export function borgTwitchy(ctx: BorgContext, flow: FlowState): AgentCommand | n
     if (!inBoundsFully(gx, gy)) continue;
 
     const grid = w.map.at(gx, gy);
+    if (featIsShop(grid.feat)) continue;
     if (grid.feat >= FEAT.SECRET && grid.feat <= FEAT.PERM) continue;
     if (grid.kill && trait(w, BI.ISAFRAID)) continue;
     break;
@@ -744,6 +745,7 @@ export function borgTwitchy(ctx: BorgContext, flow: FlowState): AgentCommand | n
       const ly = w.self.c.y + ddy[dir]!;
       if (!inBoundsFully(lx, ly)) continue;
       const grid = w.map.at(lx, ly);
+      if (featIsShop(grid.feat)) continue;
       if (grid.feat >= FEAT.SECRET && grid.feat <= FEAT.PERM) {
         if (!trait(w, BI.ISAFRAID) || grid.feat === FEAT.PERM) continue;
       }

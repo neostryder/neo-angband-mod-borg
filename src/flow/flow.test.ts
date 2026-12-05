@@ -19,6 +19,7 @@ import {
   borgFlowClear,
   borgFlowCommit,
   borgFlowEnqueueGrid,
+  borgFlowOld,
   borgPlayStep,
   borgFlowSpread,
   createFlowState,
@@ -70,12 +71,48 @@ describe("borg_flow_spread (BFS cost model)", () => {
     expect(flow.toShop(ctx, 2)).toBeNull();
   });
 
+  it("commits a shopping path onto the chosen entrance", () => {
+    const base = makeCtx({
+      player: { grid: { x: 10, y: 10 }, depth: 0 },
+      cells: { "11,10": { feat: FEAT.HOME }, "10,11": { feat: FEAT.STORE_GENERAL } },
+    }, { CDEPTH: 0 });
+    const ctx = { ...base, view: { ...base.view, stores: () => [FEAT.STORE_GENERAL, FEAT.HOME].map((feat) => ({
+      feat, featName: "Store", isHome: feat === FEAT.HOME, owner: { name: "", purse: 0 }, stock: [],
+    })) } };
+    const flow = createFlow();
+    expect(flow.toShop(ctx, 1)).toEqual({ code: "walk", dir: 6 });
+    expect(flow.state.cost[dataIdx(10, 11)]).toBe(255);
+  });
+
   it("holds to re-enter a shop while standing on its door", () => {
     const base = makeCtx({ player: { grid: { x: 10, y: 10 }, depth: 0 }, cells: { "10,10": { feat: FEAT.STORE_GENERAL } } }, { CDEPTH: 0 });
     const ctx = { ...base, view: { ...base.view, stores: () => [{ feat: FEAT.STORE_GENERAL, featName: "Store", isHome: false, owner: { name: "", purse: 0 }, stock: [] }] } };
     const flow = createFlow();
     flow.state.shopX[0] = flow.state.shopY[0] = 10;
     expect(flow.toShop(ctx, 0)).toEqual({ code: "hold" });
+  });
+
+  it.each([-1, 0])("routes around Home when the shopping goal is %i", (shop) => {
+    const ctx = makeCtx({ player: { grid: { x: 10, y: 10 }, depth: 0 } }, { CDEPTH: 0 });
+    ctx.world.self.goal.shop = shop;
+    for (let y = 0; y < ctx.world.map.height; y++) {
+      for (let x = 0; x < ctx.world.map.width; x++) {
+        ctx.world.map.at(x, y).feat = FEAT.PERM;
+      }
+    }
+    for (const [x, y] of [[10, 10], [10, 11], [11, 12], [12, 11], [12, 10]] as const) {
+      ctx.world.map.at(x, y).feat = FEAT.FLOOR;
+    }
+    Object.assign(ctx.world.map.at(11, 10), { feat: FEAT.HOME, store: 7 });
+
+    const flow = createFlowState();
+    borgFlowClear(flow);
+    borgFlowEnqueueGrid(ctx, flow, 10, 12);
+    borgFlowSpread(ctx, flow, 250, false, false, false, -1, false);
+
+    expect(flow.cost[dataIdx(11, 10)]).toBe(255);
+    expect(borgFlowCommit(ctx, flow, 6)).toBe(true);
+    expect(dirOf(borgFlowOld(ctx, flow, 6))).toBe(2);
   });
 
   it("fills cost[] with Chebyshev step distance on open floor", () => {
@@ -424,6 +461,15 @@ describe("borg_play_step's trap and door magic", () => {
 });
 
 describe("borg_twitchy", () => {
+  it("skips shop entrances while choosing a fallback step", () => {
+    const ctx = makeCtx({
+      player: { grid: { x: 10, y: 10 }, depth: 0 },
+      cells: { "11,10": { feat: FEAT.HOME } },
+    });
+    ctx.rng.randint0 = () => 6;
+    expect(borgTwitchy(ctx, createFlowState())).toEqual({ code: "walk", dir: 1 });
+  });
+
   it.each([false, true])("uses the C fallback command with afraid=%s", (afraid) => {
     const ctx = makeCtx({ player: { grid: { x: 10, y: 10 } } }, { ISAFRAID: afraid ? 1 : 0 });
     ctx.rng.randint0 = () => 6;
