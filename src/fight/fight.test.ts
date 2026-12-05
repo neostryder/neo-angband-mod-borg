@@ -31,7 +31,8 @@ import { makeCoreResolvers } from "../resolvers.js";
 import { borgNearMonsterType } from "../perceive-facts.js";
 import { buildThinkSession, installThinkSession } from "../think-session.js";
 import { createBorg } from "../controller.js";
-import { borgCaution } from "./caution.js";
+import { borgCaution, borgHeal } from "./caution.js";
+import { borgQuaffCrit } from "../item/item-use.js";
 import { getThinkSession } from "../think-session.js";
 import { createFlowState } from "../flow/flow.js";
 import { FEAT } from "../flow/flow-consts.js";
@@ -218,6 +219,32 @@ describe("borgAttack through perceive", () => {
     expect(cmd).not.toBeNull();
     expect(cmd!.code).toBe("walk");
   });
+});
+
+describe("borgHeal (caution.c:60)", () => {
+  it.each([
+    { affliction: "confusion", traits: { ISCONFUSED: 1 }, hp: 80, tval: TV.MUSHROOM, sval: SVAL.mush.cure_mind!, code: "eat" },
+    { affliction: "blindness", traits: { ISBLIND: 1 }, hp: 80, tval: TV.MUSHROOM, sval: SVAL.mush.fast_recovery!, code: "eat" },
+    { affliction: "poison", traits: { ISPOISONED: 1 }, hp: 40, tval: TV.POTION, sval: SVAL.potion.cure_poison!, code: "quaff" },
+    { affliction: "bleeding", traits: { ISCUT: 1 }, hp: 40, tval: TV.POTION, sval: SVAL.potion.cure_serious!, code: "quaff" },
+  ])("keeps Cure Critical Wounds available after another cure for $affliction",
+    ({ traits, hp, tval, sval, code }) => {
+      const ctx = makeCtx({}, { CURHP: hp, MAXHP: 100, CLEVEL: 20, ACCW: 3, ...traits });
+      ctx.view.inventory = () => [
+        item({ tval, sval }),
+        item({ handle: 2, tval: TV.POTION, sval: SVAL.potion.cure_critical!, number: 3 }),
+      ];
+      ctx.rng.randint0 = () => 0;
+      ctx.rng.randint1 = () => 1;
+      ctx.world.clock = 100;
+      expect(borgHeal(ctx, 0)).toEqual({ code, args: { handle: 1 } });
+
+      ctx.world.clock = 101;
+      expect(borgQuaffCrit(ctx, false)).toEqual({ code: "quaff", args: { handle: 2 } });
+      ctx.world.clock = 102;
+      expect(borgQuaffCrit(ctx, false)).toBeNull();
+    },
+  );
 });
 
 describe("borgCaution (caution.c:799)", () => {

@@ -15552,15 +15552,7 @@ function borgHeal(ctx, danger2) {
       if (c2) return c2;
     }
     if (danger2 < curhp + cswHeal) {
-      const c2 = firstCmd2(
-        borgEat(ctx, TV.MUSHROOM, SVAL.mush.cure_mind),
-        borgQuaffPotion(ctx, SVAL.potion.cure_serious),
-        borgQuaffCrit(ctx, false),
-        borgQuaffPotion(ctx, SVAL.potion.healing),
-        borgUseStaffFail(ctx, SVAL.staff.healing),
-        borgActivateItem(ctx, "act_cure_confusion"),
-        borgUseStaffFail(ctx, SVAL.staff.curing)
-      );
+      const c2 = borgEat(ctx, TV.MUSHROOM, SVAL.mush.cure_mind) ?? borgQuaffPotion(ctx, SVAL.potion.cure_serious) ?? borgQuaffCrit(ctx, false) ?? borgQuaffPotion(ctx, SVAL.potion.healing) ?? borgUseStaffFail(ctx, SVAL.staff.healing) ?? borgActivateItem(ctx, "act_cure_confusion") ?? borgUseStaffFail(ctx, SVAL.staff.curing);
       if (c2) return c2;
     }
     const c = firstCmd2(borgQuaffCrit(ctx, true), borgQuaffPotion(ctx, SVAL.potion.cure_serious), borgQuaffPotion(ctx, SVAL.potion.healing));
@@ -15572,15 +15564,7 @@ function borgHeal(ctx, danger2) {
       if (c) return c;
     }
     if (!(cls === 0 && curhp > idiv(maxhp, 4) && trait3(ctx, 37 /* ESP */))) {
-      const c = firstCmd2(
-        borgEat(ctx, TV.MUSHROOM, SVAL.mush.fast_recovery),
-        borgQuaffPotion(ctx, SVAL.potion.cure_light),
-        borgQuaffPotion(ctx, SVAL.potion.cure_serious),
-        borgQuaffCrit(ctx, true),
-        borgUseStaffFail(ctx, SVAL.staff.healing),
-        borgUseStaffFail(ctx, SVAL.staff.curing),
-        borgQuaffPotion(ctx, SVAL.potion.healing)
-      );
+      const c = borgEat(ctx, TV.MUSHROOM, SVAL.mush.fast_recovery) ?? borgQuaffPotion(ctx, SVAL.potion.cure_light) ?? borgQuaffPotion(ctx, SVAL.potion.cure_serious) ?? borgQuaffCrit(ctx, true) ?? borgUseStaffFail(ctx, SVAL.staff.healing) ?? borgUseStaffFail(ctx, SVAL.staff.curing) ?? borgQuaffPotion(ctx, SVAL.potion.healing);
       if (c) return c;
     }
   }
@@ -15646,7 +15630,7 @@ function borgHeal(ctx, danger2) {
     if (c) return c;
   }
   if (pctDown >= 50 && pctDown <= 55 && danger2 < curhp + ccwHeal && ccwHeal > idiv(danger2, 3)) {
-    const c = firstCmd2(borgActivateItem(ctx, "act_cure_critical"), borgQuaffCrit(ctx, false));
+    const c = borgActivateItem(ctx, "act_cure_critical") ?? borgQuaffCrit(ctx, false);
     if (c) return c;
   }
   if (danger2 >= curhp && danger2 < maxhp && curhp < 50 && danger2 < ccwHeal) {
@@ -15703,31 +15687,11 @@ function borgHeal(ctx, danger2) {
   }
   if (danger2 > idiv(av2(ctx) * 2, 10)) return null;
   if (trait3(ctx, 115 /* ISPOISONED */) && curhp < idiv(maxhp, 2)) {
-    const c = firstCmd2(
-      borgSpellFail(ctx, 36 /* CURE_POISON */, 60),
-      borgSpellFail(ctx, 51 /* HERBAL_CURING */, 60),
-      borgQuaffPotion(ctx, SVAL.potion.cure_poison),
-      borgActivateItem(ctx, "act_cure_body"),
-      borgActivateItem(ctx, "act_cure_critical"),
-      borgActivateItem(ctx, "act_cure_full"),
-      borgUseStaff(ctx, SVAL.staff.curing),
-      borgEat(ctx, TV.MUSHROOM, SVAL.mush.fast_recovery),
-      borgEat(ctx, TV.MUSHROOM, SVAL.mush.purging),
-      borgQuaffCrit(ctx, true),
-      borgSpellFail(ctx, 72 /* HEALING */, 60),
-      borgSpellFail(ctx, 82 /* HOLY_WORD */, 60),
-      borgUseStaffFail(ctx, SVAL.staff.healing)
-    );
+    const c = borgSpellFail(ctx, 36 /* CURE_POISON */, 60) ?? borgSpellFail(ctx, 51 /* HERBAL_CURING */, 60) ?? borgQuaffPotion(ctx, SVAL.potion.cure_poison) ?? borgActivateItem(ctx, "act_cure_body") ?? borgActivateItem(ctx, "act_cure_critical") ?? borgActivateItem(ctx, "act_cure_full") ?? borgUseStaff(ctx, SVAL.staff.curing) ?? borgEat(ctx, TV.MUSHROOM, SVAL.mush.fast_recovery) ?? borgEat(ctx, TV.MUSHROOM, SVAL.mush.purging) ?? borgQuaffCrit(ctx, true) ?? borgSpellFail(ctx, 72 /* HEALING */, 60) ?? borgSpellFail(ctx, 82 /* HOLY_WORD */, 60) ?? borgUseStaffFail(ctx, SVAL.staff.healing);
     if (c) return c;
   }
   if (trait3(ctx, 116 /* ISCUT */) && (curhp < idiv(maxhp, 3) || ctx.rng.randint0(100) < 20)) {
-    const c = firstCmd2(
-      borgQuaffPotion(ctx, SVAL.potion.cure_serious),
-      borgQuaffPotion(ctx, SVAL.potion.cure_light),
-      borgQuaffCrit(ctx, curhp < 10),
-      borgSpell(ctx, 59 /* MINOR_HEALING */),
-      borgQuaffPotion(ctx, SVAL.potion.cure_critical)
-    );
+    const c = borgQuaffPotion(ctx, SVAL.potion.cure_serious) ?? borgQuaffPotion(ctx, SVAL.potion.cure_light) ?? borgQuaffCrit(ctx, curhp < 10) ?? borgSpell(ctx, 59 /* MINOR_HEALING */) ?? borgQuaffPotion(ctx, SVAL.potion.cure_critical);
     if (c) return c;
   }
   return null;
