@@ -51,10 +51,14 @@ export function trait(ctx: BorgContext, bi: BI): number {
   return ctx.world.self.trait[bi] ?? 0;
 }
 
-/** Permanent glow lights the player's grid without a lamp (borg-magic.c:430). */
+/** no_light (cave-view.c:914) checks the same current square as the game. */
 export function noLight(ctx: BorgContext): boolean {
   const { x, y } = ctx.view.player().grid;
-  return trait(ctx, BI.LIGHT) <= 0 && !ctx.view.cell(x, y)?.glow;
+  const cell = ctx.view.cell(x, y);
+  if (cell === null) return true;
+  if (cell.seen !== undefined) return !cell.seen;
+  /* Legacy decision views have no seen flag. */
+  return trait(ctx, BI.LIGHT) <= 0 && !cell.glow;
 }
 
 /** The optional knowledge/level/danger seams (see module header). */

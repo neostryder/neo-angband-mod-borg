@@ -42,6 +42,8 @@ The first time the decision code asks for a loadout simulation, the answer is no
 | --- | --- | --- | --- | --- |
 | BORG-6 | None. The shopping planner compares remembered wares across shops. | None. Mod API 2.3.0 accepts observed stock snapshots. | degrade | closed; the cache and shopping tests cover remembered wares and unavailable unvisited stock. |
 
+The Borg checks the known level's `seen` flag on the player's square before casting or reading. If the known level lacks that square, the Borg treats it as unseen.
+
 The rest check follows `borg_check_rest`: on a vault level it treats a remembered permanent wall at offsets -1 or 0 from the player as shelter. It skips fear, deep danger, food, light, proximity danger, and wall-walker refusals there, while adjacent monsters, breeders, ranged attacks, and lava still prevent resting. The remembered `vault` boolean on known level cells supplies the separate per-grid checks in `borg_fear_grid`, `borg_fear_regional`, `borg_danger`, strategic retreat, backing away, and shoot-and-scoot safety (BORG-4). Unknown grids carry no vault knowledge. The level-wide vault fact remains a separate permanent-wall heuristic.
 
 The manifest requires mod API `>=2.3.0 <3.0.0`. The bridge reads all four mod API 2.1 additions, and gap row BORG-5 is closed.

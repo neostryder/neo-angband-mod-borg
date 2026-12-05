@@ -271,7 +271,7 @@ export async function readWorld(api: Api2Reads, reads: WorldReads): Promise<Worl
     const occupant = player.grid.x === x && player.grid.y === y ? -1 : (occupants.get(y * width + x) ?? 0);
     const remembered = cells.get(y * width + x);
     if (remembered === undefined) {
-      return { x, y, feat: 0, passable: false, inView: false, known: false, monster: occupant, objectCount: 0, knownObjectCount: 0, glow: false, trap: false, vault: false };
+      return { x, y, feat: 0, passable: false, inView: false, seen: false, known: false, monster: occupant, objectCount: 0, knownObjectCount: 0, glow: false, trap: false, vault: false };
     }
     const memory = remembered.remembered;
     const view: BorgCell = {
@@ -280,6 +280,7 @@ export async function readWorld(api: Api2Reads, reads: WorldReads): Promise<Worl
       feat: memory.feat,
       passable: memory.passable,
       inView: remembered.visible,
+      seen: remembered.seen,
       known: true,
       vault: remembered.vault,
       monster: occupant,

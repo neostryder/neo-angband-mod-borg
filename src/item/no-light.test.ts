@@ -195,6 +195,27 @@ describe("rest on glow (borg-think-dungeon-util.c:203-249)", () => {
 });
 
 describe("glow supplies reading light (borg-magic.c:430; borg-item-use.c:158)", () => {
+  it.each([false, true, null])("uses current-square seen state %s for casting and reading", async (seen) => {
+    const scroll = item({ handle: 42, tval: TV.SCROLL, sval: SVAL.scroll.light! });
+    const s = scenario({ player: { cls: "Necromancer", classFlags: ["UNLIGHT"] },
+      glow: false, spells: [Spell.NETHER_BOLT], inventory: [scroll] });
+    const game = fakeGame({ engine: { core: Core } });
+    const base = knownWorld({ ...game.view, ...s.ctx.view });
+    const level = base.level!;
+    const cells = level.cells.flatMap((cell) => cell.x === 10 && cell.y === 10
+      ? seen === null ? [] : [{ ...cell, visible: true, seen, lit: seen }]
+      : [cell]);
+    game.mod.view.world = async () => ({ ok: true, value: { ...base, level: { ...level, cells } } });
+    const bridge = createBridge(game.mod);
+    await bridge.prime();
+    s.ctx.view = (await bridge.readWorld())!.view;
+    borgNotice(s.ctx);
+    expect(s.world.self.trait[BI.LIGHT]).toBe(1);
+    expect(borgSpell(s.ctx, Spell.NETHER_BOLT)).toEqual(seen ? { code: "cast", args: { spell: 0 } } : null);
+    expect(borgReadScroll(s.ctx, SVAL.scroll.light!)).toEqual(seen ? { code: "read", args: { handle: 42 } } : null);
+    await bridge.dispose();
+  });
+
   it("casts on glow while retaining blindness and darkness guards", () => {
     expect(borgSpell(scenario().ctx, Spell.LIGHT_ROOM)?.code).toBe("cast");
     expect(borgSpell(scenario({ glow: false }).ctx, Spell.LIGHT_ROOM)).toBeNull();
