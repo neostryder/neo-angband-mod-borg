@@ -24,6 +24,7 @@ import type { BorgContext } from "../context.js";
 import { BI, CLASS_MAGE } from "../trait/trait-index.js";
 import { TV, Spell, ratingsForClass } from "./index.js";
 import { NOT_TESTED_BY_EFFECT, borgCanPlaySpell, borgPlayMagic } from "./magic-play.js";
+import { borgEnchanting } from "./item-enchant.js";
 
 function spell(p: Partial<SpellView> & { name: string; sidx: number }): SpellView {
   return { bidx: 0, level: 1, mana: 1, fail: 30, learned: false, worked: false, forgotten: false, studyEligible: true, infoLine: "", ...p };
@@ -205,6 +206,37 @@ async function caster(cls: string, experience = 0) {
 }
 
 describe.skipIf(CLASS_JSON === null)("spell progression through the engine and API 2 controller", () => {
+  it("brands the Ranger's chosen quiver stack through the engine", async () => {
+    const run = await caster("Ranger", 100000000);
+    const { state } = run.game;
+    const { objects, constants } = run.game.booted.registries;
+    const spell = run.player.cls.magic.books.flatMap((book) => book.spells).find((spell) => spell.name === "Brand Ammunition")!;
+    run.carry(spell.bidx);
+    run.player.spellFlags[spell.sidx] = Core.PY_SPELL.LEARNED;
+    state.chunk.sqinfoOn(state.actor.grid, Core.SQUARE.SEEN);
+    const arrows = Core.objectPrep(state.rng, objects, constants, objects.lookupKind(TV.ARROW, 1)!, run.player.lev, "average");
+    arrows.number = 20;
+    arrows.toH = 1;
+    arrows.notice |= Core.OBJ_NOTICE.ASSESSED;
+    const handle = Core.invenCarry(state.gear, run.player, arrows, constants);
+    Core.calcInventory(state.gear, constants);
+    Core.playerLearnAllRunes(run.player, state.runeEnv);
+    run.player.msp = spell.mana + 22;
+    run.player.csp = run.player.msp;
+
+    const { ctx } = await run.read();
+    ctx.world.self.trait[BI.LIGHT] = 1;
+    ctx.world.self.trait[BI.AMMO_TVAL] = TV.ARROW;
+    ctx.world.self.trait[BI.NEED_BRAND_WEAPON] = 1;
+    ctx.world.self.trait[BI.ABRAND] = 1;
+    expect(ctx.view.quiver?.().find((item) => item.handle === handle)).toMatchObject({ aware: true, number: 20, unknownRunes: false });
+    const command = borgEnchanting(ctx);
+    expect(command).toEqual({ code: "cast", args: { spell: spell.sidx, tgtitem: { handle } } });
+    expect(run.execute(command!)).toBeGreaterThan(0);
+    expect(state.gear.store.get(handle)?.ego).toBeTruthy();
+    await run.bridge.dispose();
+  });
+
   it("studies from the last matching pack slot when inscriptions split book stacks", async () => {
     const run = await caster("Mage");
     run.carry(0, "first");

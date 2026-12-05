@@ -6,11 +6,8 @@
  * enchanted eligible item and returns the read-scroll / cast command carrying
  * that item (withItemTarget), as the C pressed the item letter afterward.
  *
- * FIDELITY: the swap-weapon and quiver-ammo branches (weapon_swap /
- * QUIVER_START..QUIVER_END) need the swap subsystem and quiver view that the
- * frozen contract does not surface here, so those branches are omitted; the
- * primary equipped-weapon/armour enchant path is preserved verbatim including
- * the +8 vs BORG_ENCHANT_LIMIT thresholds and the "skip a weak bow" rule.
+ * The plus enchantment helpers cover equipped weapons, bows, and armour. They
+ * use the C's +8 and BORG_ENCHANT_LIMIT thresholds and its weak-bow guard.
  */
 
 import type { BorgContext, ItemView, AgentCommand } from "./types.js";
@@ -19,7 +16,7 @@ import { TV, SVAL } from "./svals.js";
 import type { ItemDeps } from "./deps.js";
 import { trait, isIdent, withItemTarget } from "./deps.js";
 import { Spell, borgSpellOkayFail, borgSpellFail } from "./magic.js";
-import { borgReadScroll } from "./item-use.js";
+import { borgActivateItem, borgReadScroll } from "./item-use.js";
 import { borgDecurseAny } from "./item-decurse.js";
 
 /** borg_cfg[BORG_ENCHANT_LIMIT] stock default (borg.txt / trait config). */
@@ -129,15 +126,27 @@ function pickLeastEnchantedWeapon(
   return best;
 }
 
-/** Brand ammo (borg_brand_weapon, enchant.c:513): action remains a stub. */
+/** borg_brand_weapon (borg-item-enchant.c:513-573) picks the last highest to-hit stack. */
 function borgBrandWeapon(
   ctx: BorgContext,
-  _d?: ItemDeps,
+  d?: ItemDeps,
+  playerHas?: (flag: string) => boolean,
 ): AgentCommand | null {
   if (!trait(ctx, BI.NEED_BRAND_WEAPON)) return null;
   if (!trait(ctx, BI.ABRAND)) return null;
-  /* NEED_BRAND_WEAPON counts eligible stacks, but this action has no picker. */
-  return null;
+
+  const ammoTval = trait(ctx, BI.AMMO_TVAL);
+  let best: ItemView | null = null;
+  for (const item of ctx.view.quiver?.() ?? []) {
+    if (item.number < 20 || item.tval !== ammoTval || !isIdent(item, d)) continue;
+    if (item.ego || item.artifact || (best && best.toH > item.toH)) continue;
+    best = item;
+  }
+  if (!best) return null;
+
+  /* FIREBRAND runs BRAND_BOLTS (activation.txt:880), whose tester accepts only bolts. */
+  const activate = ammoTval === TV.BOLT ? borgActivateItem(ctx, "act_firebrand", d) : null;
+  return withItemTarget(ctx, activate ?? borgSpellFail(ctx, Spell.BRAND_AMMUNITION, 65, playerHas), best.handle);
 }
 
 function isArmourSlot(item: ItemView): boolean {
@@ -188,7 +197,7 @@ export function borgEnchanting(
   if (trait(ctx, BI.CDEPTH)) return null;
 
   return (
-    borgBrandWeapon(ctx, d) ||
+    borgBrandWeapon(ctx, d, playerHas) ||
     borgEnchantToH(ctx, d, playerHas) ||
     borgEnchantToD(ctx, d, playerHas) ||
     borgEnchantToA(ctx, d, playerHas)
