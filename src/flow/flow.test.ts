@@ -136,6 +136,21 @@ it("uses the nearest up stair to leash a low-level monster pursuit", () => {
   expect(flow.tempN).toBe(0);
 });
 
+it("tests the hallway around each group monster before pursuing it", () => {
+  const ctx = makeCtx({
+    player: { grid: { x: 12, y: 10 }, depth: 8 },
+    monsters: [{ id: 1, grid: { x: 19, y: 10 } }, { id: 2, grid: { x: 7, y: 10 } }],
+  }, { CLEVEL: 20, MAXCLEVEL: 20, CDEPTH: 8, FOOD: 3 });
+  for (const x of [6, 7, 8, 11, 12, 13]) {
+    ctx.world.map.at(x, 9).feat = FEAT.GRANITE;
+    ctx.world.map.at(x, 11).feat = FEAT.GRANITE;
+  }
+  const flow = createFlowState({ ...defaultFlowHooks(), monsterHasFlag: (_world, _i, flag) => flag === "GROUP_AI" });
+  expect(borgFlowKill(ctx, flow, false, 25)?.code).toBe("walk");
+  expect(flow.tempN).toBe(1);
+  expect(flow.tempX[0]).toBe(7);
+});
+
 describe("borg_flow_commit (reachability)", () => {
   it("commits a reachable goal and records the goal type", () => {
     const ctx = makeCtx({ player: { grid: { x: 10, y: 10 } } });

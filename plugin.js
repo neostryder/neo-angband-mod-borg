@@ -6535,15 +6535,16 @@ function borgFlowKill(ctx, flow, viewable, nearness) {
         continue;
     }
     if (borgInHall && flow.hooks.monsterHasFlag(w, ki, "GROUP_AI")) {
+      let monsterWalls = 0;
       for (let hx = -1; hx <= 1; hx++) {
         for (let hy = -1; hy <= 1; hy++) {
           if (!w.map.inBounds(hx + x, hy + y)) continue;
           const ag2 = w.map.at(hx + x, hy + y);
           if (ag2.glyph || ag2.feat >= FEAT.MAGMA && ag2.feat <= FEAT.PERM)
-            hallWalls++;
-          if (hallWalls < 4) skipMonster = true;
+            monsterWalls++;
         }
       }
+      if (monsterWalls < 4) skipMonster = true;
     }
     if (d === 2 && !kill.rangedAttack && !flow.hooks.monsterHasFlag(w, ki, "NEVER_MOVE"))
       skipMonster = true;

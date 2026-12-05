@@ -150,17 +150,18 @@ export function borgFlowKill(
         continue;
     }
 
-    /* Avoid getting surrounded by groups when both are out of a hall */
+    /* borg_flow_kill (380ab3038) checks each group monster against its own hallway. */
     if (borgInHall && flow.hooks.monsterHasFlag(w, ki, "GROUP_AI")) {
+      let monsterWalls = 0;
       for (let hx = -1; hx <= 1; hx++) {
         for (let hy = -1; hy <= 1; hy++) {
           if (!w.map.inBounds(hx + x, hy + y)) continue;
           const ag2 = w.map.at(hx + x, hy + y);
           if (ag2.glyph || (ag2.feat >= FEAT.MAGMA && ag2.feat <= FEAT.PERM))
-            hallWalls++;
-          if (hallWalls < 4) skipMonster = true;
+            monsterWalls++;
         }
       }
+      if (monsterWalls < 4) skipMonster = true;
     }
 
     /* Skip a monster 2 away that could hit me as I close (no ranged/immobile) */
