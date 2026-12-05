@@ -16280,9 +16280,6 @@ function primeSession(session, ctx) {
 function prefixI(name, pfx) {
   return name.toLowerCase().startsWith(pfx.toLowerCase());
 }
-function stristr(name, needle) {
-  return name.toLowerCase().includes(needle.toLowerCase());
-}
 var SUMMON_FLAGS = [
   "S_KIN",
   "S_HI_DEMON",
@@ -16321,7 +16318,8 @@ function borgNearMonsterType(ctx, dist4) {
     byId.set(m.id, {
       race: m.race,
       raceFlags: m.raceFlags,
-      spellFlags: m.spellFlags
+      spellFlags: m.spellFlags,
+      knownSpellFlags: m.knownSpellFlags
     });
   }
   const clevel = t[35 /* CLEVEL */] ?? 0;
@@ -16342,28 +16340,29 @@ function borgNearMonsterType(ctx, dist4) {
     const name = info.race;
     const rflags = info.raceFlags;
     const has2 = (f) => rflags.includes(f);
-    if (clevel <= 5 && prefixI(name, "squint")) w.facts.scaryGuyOnLevel = true;
-    if (clevel <= 6 && (cls === CLASS_MAGE || cls === CLASS_PRIEST) && prefixI(name, "squint"))
+    if (clevel <= 5 && name === "squint-eyed rogue") w.facts.scaryGuyOnLevel = true;
+    if (clevel <= 6 && (cls === CLASS_MAGE || cls === CLASS_PRIEST) && name === "squint-eyed rogue")
       w.facts.scaryGuyOnLevel = true;
-    if (clevel <= 5 && (prefixI(name, "Grip") || prefixI(name, "Fang") || prefixI(name, "small kobold")))
+    if (clevel <= 5 && (name === "Grip, Farmer Maggot's Dog" || name === "Fang, Farmer Maggot's Dog" || name === "small kobold"))
       w.facts.scaryGuyOnLevel = true;
-    if (clevel <= 8 && (prefixI(name, "soldier") || prefixI(name, "cutpurse") || prefixI(name, "acolyte") || prefixI(name, "apprentice") || prefixI(name, "kobold") || prefixI(name, "jackal") || prefixI(name, "shrieker") || prefixI(name, "Farmer Maggot") || prefixI(name, "filthy street urchin") || prefixI(name, "battle-scarred veteran") || prefixI(name, "mean-looking mercenary")))
+    if (clevel <= 8 && (name === "soldier" || name === "cutpurse" || name === "acolyte" || name === "apprentice" || name === "kobold" || name === "shrieker mushroom patch" || name === "Farmer Maggot" || name === "filthy street urchin" || name === "battle-scarred veteran" || name === "mean-looking mercenary"))
       w.facts.scaryGuyOnLevel = true;
-    if (clevel <= 15 && (prefixI(name, "Bullroarer") || (prefixI(name, "giant white mouse") || prefixI(name, "white worm mass") || prefixI(name, "green worm mass")) && breederCount >= clevel))
+    if (clevel <= 15 && (name === "Bullroarer the Hobbit" || (name === "giant white mouse" || name === "white worm mass" || name === "green worm mass") && breederCount >= clevel))
       w.facts.scaryGuyOnLevel = true;
-    if (clevel <= 20 && (prefixI(name, "cave spider") || prefixI(name, "red naga") || prefixI(name, "giant red frog") || prefixI(name, "radiation eye") || prefixI(name, "yellow worm mass") && breederCount >= clevel))
+    if (clevel <= 20 && (name === "cave spider" || name === "red naga" || name === "giant red frog" || name === "radiation eye" || name === "yellow worm mass" && breederCount >= clevel))
       w.facts.scaryGuyOnLevel = true;
-    if (clevel < 45 && (prefixI(name, "gravity") || prefixI(name, "inertia") || prefixI(raceBase?.(kill.rIdx) ?? "", "ancient dragon") || prefixI(name, "Beorn") || prefixI(name, "dread")))
+    if (clevel < 45 && (name === "gravity hound" || name === "inertia hound" || prefixI(raceBase?.(kill.rIdx) ?? "", "ancient dragon") || // borg_near_monster_type (27e4ce3d7) uses the family.
+    name === "Beorn, the Shape-Changer" || name === "dread"))
       w.facts.scaryGuyOnLevel = true;
-    if (!(t[100 /* SRNTHR */] ?? 0) && (prefixI(name, "Oss") || prefixI(name, "dracolich") || prefixI(name, "dracolisk")))
+    if (!(t[100 /* SRNTHR */] ?? 0) && (name === "Oss\xEB, Herald of Ulmo" || name === "dracolich" || name === "dracolisk"))
       w.facts.scaryGuyOnLevel = true;
-    if (!(t[95 /* SRBLIND */] ?? 0) && (prefixI(name, "light hound") && !(t[93 /* SRLITE */] ?? 0) || prefixI(name, "dark hound") && !(t[94 /* SRDARK */] ?? 0)))
+    if (!(t[95 /* SRBLIND */] ?? 0) && (name === "light hound" && !(t[93 /* SRLITE */] ?? 0) || name === "dark hound" && !(t[94 /* SRDARK */] ?? 0)))
       w.facts.scaryGuyOnLevel = true;
-    if (!(t[101 /* SRKAOS */] ?? 0) && !(t[96 /* SRCONF */] ?? 0) && stristr(name, "chaos"))
+    if (!(t[101 /* SRKAOS */] ?? 0) && !(t[96 /* SRCONF */] ?? 0) && info.knownSpellFlags.includes("BR_CHAO"))
       w.facts.scaryGuyOnLevel = true;
-    if (!(t[96 /* SRCONF */] ?? 0) && (prefixI(name, "pukelman") || prefixI(name, "night mare")))
+    if (!(t[96 /* SRCONF */] ?? 0) && (name === "pukelman" || name === "night mare"))
       w.facts.scaryGuyOnLevel = true;
-    if (!(t[73 /* RPOIS */] ?? 0) && prefixI(name, "drolem"))
+    if (!(t[73 /* RPOIS */] ?? 0) && name === "drolem")
       w.facts.scaryGuyOnLevel = true;
     const ax = Math.abs(kill.pos.x - px);
     const ay = Math.abs(kill.pos.y - py);
@@ -16374,7 +16373,7 @@ function borgNearMonsterType(ctx, dist4) {
       if (has2("QUESTOR")) fight.fightingUnique += 10;
       fight.fightingUnique += 1;
       if (has2("EVIL")) fight.fightingEvilUnique = true;
-      if (prefixI(name, "Morgoth")) {
+      if (kill.isMorgoth) {
         morgoth = true;
         w.lastMorgoth = w.clock;
       }
@@ -18071,7 +18070,7 @@ function ingestMonsters(world, view, raceSymbol) {
     const fellAsleep = !isNew && k.awake && m.asleep;
     k.mIdx = m.id;
     k.rIdx = m.raceIndex;
-    k.isMorgoth = m.race.toLowerCase().startsWith("morgoth");
+    k.isMorgoth = m.race === "Morgoth, Lord of Darkness";
     k.known = true;
     k.ox = k.pos.x;
     k.oy = k.pos.y;
