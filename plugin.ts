@@ -50,10 +50,11 @@
  * profile seams (title.ts).
  */
 
-import type { Api2ControllerContext, Api2InputState, Api2ModDefinition, ModApi2 } from "@rpgm-tools/neo-angband-mod-sdk";
+import type { Api2ControllerContext, Api2InputState, Api2ModDefinition, Api2RunEndEvent, ModApi2 } from "@rpgm-tools/neo-angband-mod-sdk";
 import { installMemory, registerBorgTitle } from "./title.js";
 import { NOSCORE_BORG } from "./src/activate.js";
 import { createBorg } from "./src/controller.js";
+import { makeBorgRng } from "./src/rng.js";
 import { makeCoreResolvers } from "./src/resolvers.js";
 import { defaultCfg, setBuffTimerSafetyNet, type BorgCfg } from "./src/trait/config.js";
 import { createBridge, type Bridge } from "./src/api2/host.js";
@@ -212,7 +213,20 @@ async function begin(mod: ModApi2): Promise<Running | null> {
   void bridge?.dispose();
   const made = createBridge(mod);
   bridge = made;
-  await made.prime();
+  let rollingOn = false;
+  // borg_reincarnate_start (d5c093374) starts the game birth path after an owned death.
+  await made.prime(async ({ report }: Api2RunEndEvent) => {
+    if (report?.outcome !== "death" || rollingOn || made !== bridge || !mod.manage?.saves) return;
+    rollingOn = true;
+    try {
+      const input = await mod.view.input();
+      if (made !== bridge || !input.ok || input.value.driver.kind !== "controller" || input.value.driver.owner !== mod.meta.id) return;
+      const result = await mod.manage.saves.create({ resumeAutoplayer: true });
+      if (!result.ok) mod.meta.log(`the Borg could not start the next character: ${result.message}`);
+    } catch (error) {
+      mod.meta.log(`the Borg could not start the next character: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  });
   const cfg = cfgFromFlags(mod.meta.flags);
   /* Cross-mod, deliberately outside RULE_CFG and cfg itself: see
    * config.ts's setBuffTimerSafetyNet for why. */
@@ -245,7 +259,27 @@ async function begin(mod: ModApi2): Promise<Running | null> {
 }
 
 const definition: Api2ModDefinition = {
-  api: ">=2.3.0 <3.0.0",
+  api: ">=2.6.0 <3.0.0",
+  onDeath: "end",
+
+  birth(mod) {
+    if (!mod.meta.controllerArmed) return undefined;
+    return {
+      show(session) {
+        const { races, classes, namePinned } = session.catalogue();
+        if (races.length === 0 || classes.length === 0) return false;
+        // borg_reincarnate_start (d5c093374) uses the ordinary roller and name generator.
+        if (!namePinned && !session.randomName().ok) return false;
+        let seed = 0;
+        for (const char of session.draft().name) seed = Math.imul(seed, 31) + char.charCodeAt(0);
+        const rng = makeBorgRng(seed >>> 0);
+        const race = races[rng.randint0(races.length)]!;
+        const cls = classes[rng.randint0(classes.length)]!;
+        return session.chooseRace(race.name).ok && session.chooseClass(cls.name).ok
+          && session.usePointBuy().ok && session.accept().ok;
+      },
+    };
+  },
 
   async start(mod) {
     running = begin(mod).catch((error: unknown) => {

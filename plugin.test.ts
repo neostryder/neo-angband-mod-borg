@@ -19,9 +19,9 @@
  * the Borg is offered the keyboard only for a character handed to it.
  */
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import * as Core from "@rpgm-tools/neo-angband-core";
-import type { Api2ControllerContext, Api2ModDefinition, Api2Prompt } from "@rpgm-tools/neo-angband-mod-sdk";
+import type { Api2BirthSession, Api2ControllerContext, Api2ModDefinition, Api2Prompt, Api2RunEndEvent } from "@rpgm-tools/neo-angband-mod-sdk";
 import { fakeGame, type FakeGame, type FakeGameOptions } from "./src/harness-api2.js";
 import type { Scenario } from "./src/harness.js";
 
@@ -64,7 +64,7 @@ afterEach(async () => {
 
 describe("the built plugin.js", () => {
   it("is an API 2 mod with a controller, a start and a stop, and no hooks", () => {
-    expect(built.api).toBe(">=2.3.0 <3.0.0");
+    expect(built.api).toBe(">=2.6.0 <3.0.0");
     expect(built.hooks).toBeUndefined();
     expect(typeof built.start).toBe("function");
     expect(typeof built.stop).toBe("function");
@@ -100,6 +100,40 @@ describe("the built plugin.js", () => {
     expect(said(game)).toMatch(/could not start: .*no engine/u);
     await tick(game);
     expect(game.submitted).toEqual([]);
+  });
+
+  it("starts the normal birth path once when the Borg owns a death", async () => {
+    const game = await begin();
+    const create = vi.fn(async () => ({ ok: true as const, value: null }));
+    Object.assign(game.mod, { manage: { saves: { create } } });
+    game.mod.view.input = async () => ({ ok: true, value: game.input({
+      phase: "dead", driver: { kind: "controller", owner: game.mod.meta.id },
+    }) });
+    const end = game.listeners.get("run-end") as unknown as (event: Api2RunEndEvent) => Promise<void>;
+    expect(built.onDeath).toBe("end");
+    const report = (outcome: string) => ({ report: { outcome }, key: null }) as Api2RunEndEvent;
+    await end(report("retired"));
+    expect(create).not.toHaveBeenCalled();
+    await Promise.all([end(report("death")), end(report("death"))]);
+    expect(create).toHaveBeenCalledExactlyOnceWith({ resumeAutoplayer: true });
+  });
+
+  it("leaves birth interactive until the Borg is armed", async () => {
+    expect(built.birth?.(fakeGame().mod)).toBeUndefined();
+    const presenter = built.birth?.(fakeGame({ armed: true }).mod);
+    const ok = () => ({ ok: true as const });
+    const session = {
+      catalogue: () => ({ races: [{ name: "Human" }], classes: [{ name: "Warrior" }], namePinned: false }),
+      draft: () => ({ name: "Test Name" }),
+      chooseRace: vi.fn(ok), chooseClass: vi.fn(ok), usePointBuy: vi.fn(ok),
+      randomName: vi.fn(ok), accept: vi.fn(ok),
+    };
+    expect(presenter?.show(session as unknown as Api2BirthSession)).toBe(true);
+    expect(session.chooseRace).toHaveBeenCalledExactlyOnceWith("Human");
+    expect(session.chooseClass).toHaveBeenCalledExactlyOnceWith("Warrior");
+    expect(session.usePointBuy).toHaveBeenCalledOnce();
+    expect(session.randomName).toHaveBeenCalledOnce();
+    expect(session.accept).toHaveBeenCalledOnce();
   });
 
   it("decides a real move through the bundle, with the engine passed in", async () => {
@@ -154,9 +188,9 @@ describe("the built plugin.js", () => {
 
   it("listens for messages while it runs, and stops listening when the game stops it", async () => {
     const game = await begin();
-    expect([...game.listeners.keys()]).toEqual(["message"]);
+    expect([...game.listeners.keys()]).toEqual(["message", "run-end"]);
     await built.stop?.();
-    expect(game.unsubscribed).toEqual(["message"]);
+    expect(game.unsubscribed.sort()).toEqual(["message", "run-end"]);
   });
 
   it("makes only the two hidden reads it declares, and never the real map or the stock", async () => {
