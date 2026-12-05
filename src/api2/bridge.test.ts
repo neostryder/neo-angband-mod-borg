@@ -182,6 +182,19 @@ describe("the bridge", () => {
     await bridge.dispose();
   });
 
+  it.each([true, false])("drops the first message batch only after birth (new=%s)", async (newCharacter) => {
+    const game = fakeGame({ scenario: SCENARIO, engine: { core: Core } });
+    Object.assign(game.mod.meta, { newCharacter });
+    const bridge = createBridge(game.mod);
+    await bridge.prime();
+    const message = game.listeners.get("message") as unknown as (event: { text: string }) => void;
+    message({ text: "Pending message at launch." });
+    expect((await bridge.readWorld())!.view.messages?.()).toEqual(newCharacter ? [] : ["Pending message at launch."]);
+    message({ text: "It bites you." });
+    expect((await bridge.readWorld())!.view.messages?.()).toEqual(["It bites you."]);
+    await bridge.dispose();
+  });
+
   it("stops listening on dispose", async () => {
     const { game, bridge } = await primed();
     await bridge.dispose();
