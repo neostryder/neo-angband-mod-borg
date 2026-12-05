@@ -699,14 +699,17 @@ function auxInviso(ctx: BorgContext, fs: FightState, p1: number): number {
     !borgEquipsStaffFail(ctx, SVAL.staff.detect_evil!) &&
     !borgSpellOkayFail(ctx, Spell.SENSE_INVISIBLE, fa) &&
     !borgSpellOkayFail(ctx, Spell.DETECTION, fa) &&
+    !borgSpellOkayFail(ctx, Spell.REVEAL_MONSTERS, fa) &&
     !borgEquipsItem(ctx, "act_detect_invis", true) &&
     !borgEquipsItem(ctx, "act_detect_evil", true)
   )
     return 0;
   if (!lit(ctx)) return 0;
   if (fs.simulate) return 10;
+  // borg_defend_aux_inviso (775d7683b): Detection can reveal the attacker too.
   fs.pending =
     borgSpellFail(ctx, Spell.REVEAL_MONSTERS, fa) ||
+    borgSpellFail(ctx, Spell.DETECTION, fa) ||
     borgReadScroll(ctx, SVAL.scroll.detect_invis!) ||
     borgUseStaff(ctx, SVAL.staff.detect_invis!) ||
     borgUseStaff(ctx, SVAL.staff.detect_evil!) ||
