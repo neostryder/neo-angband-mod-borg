@@ -49,6 +49,7 @@ import type {
   AgentController,
   AgentView,
   CellView,
+  GameConstants,
   ModPluginContext,
   MonsterRace,
 } from "@rpgm-tools/neo-angband-core";
@@ -372,10 +373,12 @@ export function shopnumHere(state: CoreShopLookup): number {
  * view: accessors that show what the player knows. API 2: view, in its own
  * shapes (KnownPlayer, KnownItem, KnownStore, KnownSpellbook, KnownLevel).
  */
+export type BorgGameConstants = GameConstants & { packSize?: number; storeInvenMax?: number };
+
 export type BorgKnownReads = Pick<
   AgentView,
-  "player" | "mapBounds" | "inventory" | "quiver" | "equipment" | "floorItems" | "messages" | "stores" | "spellbooks" | "constants"
->;
+  "player" | "mapBounds" | "inventory" | "quiver" | "equipment" | "floorItems" | "messages" | "stores" | "spellbooks"
+> & { constants(): BorgGameConstants };
 
 /**
  * truth: accessors that show more than the player knows. API 2: the

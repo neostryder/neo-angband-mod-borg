@@ -4968,9 +4968,6 @@ function st(ctx, bi) {
 function storeInvenMax(d) {
   return d?.storeInvenMax ?? STORE_INVEN_MAX;
 }
-function packSize(d) {
-  return d?.packSize ?? PACK_SIZE;
-}
 function maxStackOf(item, d) {
   if (d?.maxStack) return d.maxStack(item);
   return item.tval === TV.CHEST ? 1 : DEFAULT_MAX_STACK;
@@ -5015,7 +5012,7 @@ function canBrowse2(item, d) {
 function packSlots(ctx, d) {
   const quiver = ctx.view.quiver?.();
   const slots = quiver === void 0 ? st(ctx, 158 /* QUIVER_SLOTS */) : Math.ceil(quiver.reduce((count, item) => count + item.number * ([TV.SHOT, TV.ARROW, TV.BOLT].includes(item.tval) ? 1 : 5), 0) / 40);
-  return packSize(d) - slots;
+  return (d?.packSize ?? ctx.view.constants().packSize ?? PACK_SIZE) - slots;
 }
 function borgFirstEmptyInventorySlot(ctx, d) {
   const quiver = new Set(ctx.view.quiver?.().map((item) => item.handle) ?? []);
@@ -5036,7 +5033,7 @@ function homeWares(ctx) {
   return home.stock.filter((i) => i.number > 0);
 }
 function borgHomeFull(ctx, d) {
-  return homeWares(ctx).length >= storeInvenMax(d);
+  return homeWares(ctx).length >= (d?.storeInvenMax ?? ctx.view.constants().storeInvenMax ?? STORE_INVEN_MAX);
 }
 function borgMinItemQuantity(ctx, item, d) {
   if (st(ctx, 45 /* GOLD */) < 250) return 1;
@@ -8221,7 +8218,8 @@ function borgNoticeInventory(c, ctx) {
   const sv = R2.svals;
   const equip = c.equip;
   const books = ctx.view.spellbooks().slice(0, d.amtBook.length).map((book) => ctx.bookKind?.(book.tval, book.name));
-  for (let i = 0; i < PACK_SIZE - t[158 /* QUIVER_SLOTS */]; i++) {
+  const packSize = ctx.view.constants().packSize ?? PACK_SIZE;
+  for (let i = 0; i < packSize - t[158 /* QUIVER_SLOTS */]; i++) {
     const item = inven[i];
     if (!present(item)) {
       t[262 /* EMPTY */] = t[262 /* EMPTY */] + 1;
@@ -16173,10 +16171,12 @@ function storeCfg() {
 function buildStoreDeps(session) {
   const res = session.resolvers;
   const began = session.flow.state.borgBegan;
+  const constants = session.ctx?.view.constants();
   const common = {
     mem: session.storeMem,
     shopKnown: (shop) => !!session.flow.state.shopX[shop] && !!session.flow.state.shopY[shop],
     began,
+    ...constants?.storeInvenMax === void 0 ? {} : { storeInvenMax: constants.storeInvenMax },
     ...storeCfg(),
     isAware,
     isIdent,
@@ -18913,6 +18913,9 @@ var CONSTANT_SOURCES = {
   maxSight: ["player", "max-sight"],
   maxRange: ["player", "max-range"],
   floorSize: ["carry-cap", "floor-size"],
+  /* borg_best_stuff_aux (54880cec7) follows the composed pack and home limits. */
+  packSize: ["carry-cap", "pack-size"],
+  storeInvenMax: ["store", "inven-max"],
   maxDepth: ["world", "max-depth"],
   stairSkip: ["world", "stair-skip"],
   dayLength: ["world", "day-length"],

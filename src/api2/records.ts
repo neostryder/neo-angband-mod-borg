@@ -9,9 +9,9 @@
  */
 
 import type { JsonRecord, KnownPlayer, ModApi2 } from "@rpgm-tools/neo-angband-mod-sdk";
-import type { GameConstants, ItemView } from "@rpgm-tools/neo-angband-core";
+import type { ItemView } from "@rpgm-tools/neo-angband-core";
 import type { ItemAnalysis } from "../item/deps.js";
-import { RSF } from "../core-api.js";
+import { RSF, type BorgGameConstants } from "../core-api.js";
 import type { BorgContext } from "../context.js";
 import { frameBook } from "../trait/frame.js";
 
@@ -229,7 +229,7 @@ export async function frameRecords(api: Content): Promise<NonNullable<BorgContex
 }
 
 /** The constants the game reads from its constants records; every other one keeps its built-in value. */
-const DEFAULT_CONSTANTS: GameConstants = {
+const DEFAULT_CONSTANTS: BorgGameConstants = {
   moveEnergy: 100,
   maxSight: 20,
   maxRange: 20,
@@ -254,10 +254,13 @@ const DEFAULT_CONSTANTS: GameConstants = {
 };
 
 /** Section and label of each constant the game takes from its records. */
-const CONSTANT_SOURCES: Readonly<Partial<Record<keyof GameConstants, readonly [string, string]>>> = {
+const CONSTANT_SOURCES: Readonly<Partial<Record<keyof BorgGameConstants, readonly [string, string]>>> = {
   maxSight: ["player", "max-sight"],
   maxRange: ["player", "max-range"],
   floorSize: ["carry-cap", "floor-size"],
+  /* borg_best_stuff_aux (54880cec7) follows the composed pack and home limits. */
+  packSize: ["carry-cap", "pack-size"],
+  storeInvenMax: ["store", "inven-max"],
   maxDepth: ["world", "max-depth"],
   stairSkip: ["world", "stair-skip"],
   dayLength: ["world", "day-length"],
@@ -268,7 +271,7 @@ const CONSTANT_SOURCES: Readonly<Partial<Record<keyof GameConstants, readonly [s
   levelMonsterMax: ["level-max", "monsters"],
 };
 
-export async function gameConstants(api: Content): Promise<GameConstants> {
+export async function gameConstants(api: Content): Promise<BorgGameConstants> {
   const records = (await valueOf(api.content.records("constants"))) ?? [];
   const lookup = (section: string, label: string): number | undefined => {
     for (const record of records) {
@@ -280,8 +283,8 @@ export async function gameConstants(api: Content): Promise<GameConstants> {
     }
     return undefined;
   };
-  const out: GameConstants = { ...DEFAULT_CONSTANTS };
-  for (const [field, source] of Object.entries(CONSTANT_SOURCES) as [keyof GameConstants, readonly [string, string]][]) {
+  const out: BorgGameConstants = { ...DEFAULT_CONSTANTS };
+  for (const [field, source] of Object.entries(CONSTANT_SOURCES) as [keyof BorgGameConstants, readonly [string, string]][]) {
     const value = lookup(source[0], source[1]);
     if (value !== undefined) out[field] = value;
   }

@@ -33,6 +33,8 @@ import { borgFlowDarkInteresting, createFlowState } from "../flow/index.js";
 import { contextSpellSeam } from "../trait/spell-seam.js";
 import { borgSimulatePower } from "../trait/simulate.js";
 import { defaultSpellSeam } from "../trait/config.js";
+import { buildStoreDeps, buildThinkSession } from "../think-session.js";
+import { packSlots } from "../store/store.js";
 
 const SCENARIO: Scenario = {
   player: { grid: { x: 5, y: 5 }, depth: 3 },
@@ -122,6 +124,22 @@ describe("remembered terrain through the API 2 bridge (#415)", () => {
 });
 
 describe("the bridge", () => {
+  it("uses composed pack and home capacities for equipment decisions", async () => {
+    const game = fakeGame({ engine: { core: Core } });
+    game.mod.content.records = async (file) => ({ ok: true, value: file === "constants" ? [{
+      "carry-cap": [{ label: "pack-size", value: 30 }],
+      store: [{ label: "inven-max", value: 40 }],
+    }] : [] });
+    const bridge = createBridge(game.mod);
+    await bridge.prime();
+    const ctx = { world: new BorgWorld(), view: (await bridge.readWorld())!.view, act: makeFakeActions(), rng: makeBorgRng() };
+    const session = buildThinkSession();
+    session.ctx = ctx;
+    borgNotice(ctx);
+    expect([packSlots(ctx), ctx.world.self.trait[BI.EMPTY], buildStoreDeps(session).storeInvenMax]).toEqual([30, 30, 40]);
+    await bridge.dispose();
+  });
+
   it("will not prime without an engine, and says so", async () => {
     const game = fakeGame({ scenario: SCENARIO });
     (game.mod as { engine?: unknown }).engine = undefined;

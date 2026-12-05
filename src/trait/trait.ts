@@ -789,7 +789,8 @@ function borgNoticeInventory(c: Ctx, ctx: BorgContext): void {
   const equip = c.equip;
   const books = ctx.view.spellbooks().slice(0, d.amtBook.length).map((book) => ctx.bookKind?.(book.tval, book.name));
 
-  for (let i = 0; i < PACK_SIZE - t[BI.QUIVER_SLOTS]!; i++) {
+  const packSize = ctx.view.constants().packSize ?? PACK_SIZE;
+  for (let i = 0; i < packSize - t[BI.QUIVER_SLOTS]!; i++) {
     const item = inven[i];
     if (!present(item)) {
       t[BI.EMPTY] = t[BI.EMPTY]! + 1;
