@@ -14750,11 +14750,11 @@ function auxInviso(ctx, fs, p1) {
   if (trait3(ctx, 121 /* ISFORGET */) || trait3(ctx, 112 /* ISBLIND */) || trait3(ctx, 114 /* ISCONFUSED */) || ctx.world.self.temp.seeInv) return 0;
   if (ctx.world.clock > ctx.world.self.temp.needSeeInvis + 5) return 0;
   if (p1 > av(ctx) * 2) return 0;
-  if (!borgSlot(ctx, TV.POTION, SVAL.potion.detect_invis) && !borgSlot(ctx, TV.SCROLL, SVAL.scroll.detect_invis) && !borgEquipsStaffFail(ctx, SVAL.staff.detect_invis) && !borgEquipsStaffFail(ctx, SVAL.staff.detect_evil) && !borgSpellOkayFail(ctx, 61 /* SENSE_INVISIBLE */, fa) && !borgSpellOkayFail(ctx, 22 /* DETECTION */, fa) && !borgEquipsItem(ctx, "act_detect_invis", true) && !borgEquipsItem(ctx, "act_detect_evil", true))
+  if (!borgSlot(ctx, TV.POTION, SVAL.potion.detect_invis) && !borgSlot(ctx, TV.SCROLL, SVAL.scroll.detect_invis) && !borgEquipsStaffFail(ctx, SVAL.staff.detect_invis) && !borgEquipsStaffFail(ctx, SVAL.staff.detect_evil) && !borgSpellOkayFail(ctx, 61 /* SENSE_INVISIBLE */, fa) && !borgSpellOkayFail(ctx, 22 /* DETECTION */, fa) && !borgSpellOkayFail(ctx, 11 /* REVEAL_MONSTERS */, fa) && !borgEquipsItem(ctx, "act_detect_invis", true) && !borgEquipsItem(ctx, "act_detect_evil", true))
     return 0;
   if (!lit(ctx)) return 0;
   if (fs.simulate) return 10;
-  fs.pending = borgSpellFail(ctx, 11 /* REVEAL_MONSTERS */, fa) || borgReadScroll(ctx, SVAL.scroll.detect_invis) || borgUseStaff(ctx, SVAL.staff.detect_invis) || borgUseStaff(ctx, SVAL.staff.detect_evil) || borgActivateItem(ctx, "act_detect_invis") || borgActivateItem(ctx, "act_detect_evil");
+  fs.pending = borgSpellFail(ctx, 11 /* REVEAL_MONSTERS */, fa) || borgSpellFail(ctx, 22 /* DETECTION */, fa) || borgReadScroll(ctx, SVAL.scroll.detect_invis) || borgUseStaff(ctx, SVAL.staff.detect_invis) || borgUseStaff(ctx, SVAL.staff.detect_evil) || borgActivateItem(ctx, "act_detect_invis") || borgActivateItem(ctx, "act_detect_evil");
   if (fs.pending) {
     ctx.world.self.temp.seeInv = 3e3;
     return 10;

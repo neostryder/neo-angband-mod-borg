@@ -558,6 +558,14 @@ function defenseScore(ctx: BorgContext, maneuver: BD, danger = 0, simulate = tru
   return borgCalculateDefenseEffectiveness(ctx, fs, maneuver, danger);
 }
 
+it.each([Spell.REVEAL_MONSTERS, Spell.DETECTION])("uses %s as the only invisible-monster response", (spell) => {
+  const { ctx, book } = defenseScenario({}, [spell]);
+  ctx.world.self.temp.needSeeInvis = ctx.world.clock;
+  expect(defenseScore(ctx, BD.DETECT_INVISO)).toBe(10);
+  expect(defenseScore(ctx, BD.DETECT_INVISO, 0, false)).toBe(10);
+  expect(getFightState(ctx.world).pending).toEqual({ code: "cast", args: { spell: book.spells[0]!.sidx } });
+});
+
 const morgoth: NonNullable<Scenario["monsters"]>[number] = {
   raceIndex: 99, race: "Morgoth, Lord of Darkness", grid: { x: 28, y: 12 },
   raceFlags: ["UNIQUE", "QUESTOR", "EVIL"], hp: 20000, maxHp: 20000,
