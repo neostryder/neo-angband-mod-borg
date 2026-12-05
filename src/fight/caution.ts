@@ -11,10 +11,9 @@
  * nasty-situation detection, the surrounded check, the flee/leave goal flags,
  * the class-ordered heal/defend attempt, the restock check, the *** Stairs ***
  * section, starvation relief, desperate stairs, strategic retreat, the escape
- * attempt, *** Back away ***, and the
- * final emergency ez-heal, recall and recall waiting. What is left to later stages of the think ladder is
- * the cure ladder from caution.c:1846 and the food/light maintenance flows,
- * which belong to the item and flow subsystems that own those commands.
+ * attempt, *** Back away ***, late confusion and fear cures, and the final
+ * emergency ez-heal, recall and recall waiting. The item and flow subsystems
+ * handle food and light maintenance later in the think ladder.
  *
  * Back away is the one that matters most in ordinary play and it is the easiest
  * to mistake for flow's business: it is not pathfinding, it is a single step
@@ -23,8 +22,8 @@
 
 import type { AgentCommand } from "@rpgm-tools/neo-angband-core";
 import type { BorgContext } from "../context.js";
-import { BI, CLASS_MAGE, CLASS_PRIEST, CLASS_PALADIN } from "../trait/trait-index.js";
-import { trait } from "../item/deps.js";
+import { BI, CLASS_MAGE, CLASS_PRIEST, CLASS_PALADIN, CLASS_WARRIOR } from "../trait/trait-index.js";
+import { trait, type ItemDeps } from "../item/deps.js";
 import { borgDanger, getDangerGlobals } from "../danger/index.js";
 import {
   FEAT,
@@ -652,6 +651,36 @@ export function borgCaution(
   const backOff = borgBackAway(ctx, flow, posDanger, nasty, surrounded);
   if (backOff) return backOff;
 
+  const { resolvers } = getThinkSession(ctx.world);
+  const itemDeps: ItemDeps = { activateItem: (act) => resolvers.activateHandle?.(ctx, act) ?? null };
+
+  /* borg_caution (borg-caution.c:1851): confusion still needs a cure while fleeing. */
+  if (trait(ctx, BI.ISCONFUSED)) {
+    if (trait(ctx, BI.MAXHP) - trait(ctx, BI.CURHP) >= 300) {
+      const heal = borgQuaffPotion(ctx, SVAL.potion.healing!) ??
+        borgQuaffPotion(ctx, SVAL.potion.star_healing!) ?? borgQuaffPotion(ctx, SVAL.potion.life!);
+      if (heal) return heal;
+    }
+    const cure = borgEat(ctx, TV.MUSHROOM, SVAL.mush.cure_mind!) ??
+      borgQuaffPotion(ctx, SVAL.potion.cure_serious!) ?? borgQuaffCrit(ctx, false) ??
+      borgQuaffPotion(ctx, SVAL.potion.healing!) ?? borgActivateItem(ctx, "act_cure_confusion", itemDeps) ??
+      borgUseStaffFail(ctx, SVAL.staff.healing!);
+    if (cure) return cure;
+  }
+
+  /* borg_caution (borg-caution.c:1870): a warrior without ammo cannot fight from a distance. */
+  if (trait(ctx, BI.ISAFRAID) && !trait(ctx, BI.CRSFEAR) &&
+    (ctx.rng.randint0(100) < 70 || (trait(ctx, BI.CLASS) === CLASS_WARRIOR && trait(ctx, BI.AMISSILES) <= 0))) {
+    const cure = borgEat(ctx, TV.MUSHROOM, SVAL.mush.cure_mind!) ??
+      borgQuaffPotion(ctx, SVAL.potion.boldness!) ?? borgQuaffPotion(ctx, SVAL.potion.heroism!) ??
+      borgQuaffPotion(ctx, SVAL.potion.berserk!) ?? borgSpellFail(ctx, Spell.BERSERK_STRENGTH, 25) ??
+      borgSpellFail(ctx, Spell.HEROISM, 25) ?? borgActivateItem(ctx, "act_cure_paranoia", itemDeps) ??
+      borgActivateItem(ctx, "act_hero", itemDeps) ?? borgActivateItem(ctx, "act_shero", itemDeps) ??
+      borgActivateItem(ctx, "act_cure_mind", itemDeps) ?? borgActivateItem(ctx, "act_rage_bless_resist", itemDeps) ??
+      borgActivateItem(ctx, "act_rem_fear_pois", itemDeps) ?? borgSpellFail(ctx, Spell.HOLY_WORD, 25);
+    if (cure) return cure;
+  }
+
   /* borg_caution spends reserve healing before recall and unknown items. */
   if (
     trait(ctx, BI.CURHP) < idiv(trait(ctx, BI.MAXHP), 10) ||
@@ -704,9 +733,6 @@ export function borgCaution(
     if (c) return c;
   }
 
-  /* Remaining C tail (the cure ladder from caution.c:1846 on, and the
-   * food maintenance flows) emits item and flow commands whose owning
-   * subsystems sit later in the ladder; yield to it. */
   return null;
 }
 
