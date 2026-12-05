@@ -175,10 +175,27 @@ describe("the bridge", () => {
     await bridge.prime(async () => {});
     const message = game.listeners.get("message") as unknown as (event: { text: string }) => void;
     const end = game.listeners.get("run-end") as unknown as (event: Api2RunEndEvent) => Promise<void>;
+    const world = (await bridge.readWorld())!;
     message({ text: "It bites you." });
     await end({ report: { outcome: "death" }, key: null } as Api2RunEndEvent);
-    message({ text: "You feel better." });
-    expect((await bridge.readWorld())!.view.messages?.()).toEqual(["You feel better."]);
+    expect(world.view.messages?.()).toEqual([]);
+    await bridge.dispose();
+  });
+
+  it("discards birth messages again after death on the same bridge", async () => {
+    const game = fakeGame({ scenario: SCENARIO, engine: { core: Core } });
+    Object.assign(game.mod.meta, { newCharacter: true });
+    const bridge = createBridge(game.mod);
+    await bridge.prime(async () => {});
+    const message = game.listeners.get("message") as unknown as (event: { text: string }) => void;
+    const end = game.listeners.get("run-end") as unknown as (event: Api2RunEndEvent) => Promise<void>;
+    message({ text: "First birth message." });
+    expect((await bridge.readWorld())!.view.messages?.()).toEqual([]);
+    await end({ report: { outcome: "death" }, key: null } as Api2RunEndEvent);
+    message({ text: "Second birth message." });
+    expect((await bridge.readWorld())!.view.messages?.()).toEqual([]);
+    message({ text: "It bites you." });
+    expect((await bridge.readWorld())!.view.messages?.()).toEqual(["It bites you."]);
     await bridge.dispose();
   });
 

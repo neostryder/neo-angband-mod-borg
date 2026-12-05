@@ -90,7 +90,11 @@ export function createBridge(mod: ModApi2): Bridge {
       if (onRunEnd) {
         const result = await mod.events.on("run-end", (event) => {
           // borg_reincarnate_start (061b3f382) drops reactions from the character that died.
-          if (event.report?.outcome === "death") feed?.drain();
+          if (event.report?.outcome === "death") {
+            feed?.drain();
+            // borg_reincarnate_end (ce04fdeee) also applies when the bridge survives birth.
+            discardBirthMessages = true;
+          }
           return onRunEnd(event);
         });
         if (result.ok) endSubscription = result.value;

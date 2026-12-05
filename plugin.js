@@ -19239,7 +19239,10 @@ function createBridge(mod2) {
       feed = await watchMessages(mod2);
       if (onRunEnd) {
         const result = await mod2.events.on("run-end", (event) => {
-          if (event.report?.outcome === "death") feed?.drain();
+          if (event.report?.outcome === "death") {
+            feed?.drain();
+            discardBirthMessages = true;
+          }
           return onRunEnd(event);
         });
         if (result.ok) endSubscription = result.value;
