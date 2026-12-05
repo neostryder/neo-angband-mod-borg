@@ -233,6 +233,14 @@ describe("caution fuel timeout (borg-caution.c:810)", () => {
   });
 });
 
+it("closes doors on a level with three sleeping breeders", () => {
+  const s = scenario({ spells: [], monsters: [6, 7, 8].map((x) => ({
+    grid: { x, y: 10 }, raceFlags: ["MULTIPLY"], asleep: true,
+  })) });
+  s.run();
+  expect(s.world.facts.breederLevel).toBe(true);
+});
+
 describe("corridor beams (borg-light.c:673-904; borg-fight-defend.c:2802-2810)", () => {
   function corridor(options: Parameters<typeof scenario>[0] = {}) {
     return scenario({ lightRadius: 1, player: { sp: 20 }, spells: [],

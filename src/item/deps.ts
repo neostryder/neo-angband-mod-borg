@@ -81,6 +81,8 @@ export interface ItemDeps {
   fearRegion?: number;
   /** borg_t: the borg clock; default ctx.world.clock. */
   clock?: number;
+  /** Borg clock at level entry. */
+  began?: number;
   /**
    * borg_equips_item(act, checkCharge): an equipped item grants activation
    * `act` (a charged one when checkCharge). ItemView exposes only a boolean

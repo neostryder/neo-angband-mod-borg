@@ -175,8 +175,9 @@ describe("an attacker the Borg can see", () => {
     expect(fearHere(world)).toBe(4);
   });
 
-  it("drops the fear when the attacker finally shows itself", () => {
+  it.each([[45, 4], [46, 0]] as const)("updates regional fear when the attacker appears at age %i", (age, fear) => {
     const world = new BorgWorld();
+    world.clock = 100;
     const memo = makePerceiveMemo();
     perceive(
       world,
@@ -191,9 +192,7 @@ describe("an attacker the Borg can see", () => {
     );
     expect(fearHere(world)).toBe(4);
 
-    /* borg-flow-kill.c:813: a monster appearing within five turns of an
-     * unexplained blow is assumed to BE it. */
-    world.clock += 1;
+    world.clock += age;
     perceive(
       world,
       makeScenarioView({
@@ -205,7 +204,7 @@ describe("an attacker the Borg can see", () => {
       memo,
       BLOWS,
     );
-    expect(fearHere(world)).toBe(0);
+    expect(fearHere(world)).toBe(fear);
   });
 });
 

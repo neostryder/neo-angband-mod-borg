@@ -49,6 +49,7 @@ import { BORG_SPELL } from "./globals.js";
 import type { DangerGlobals } from "./globals.js";
 import { getDangerState } from "./state.js";
 import { borgFearGrid } from "./fear.js";
+import { getFightState } from "../fight/state.js";
 
 /** C integer division: truncate toward zero. */
 function div(a: number, b: number): number {
@@ -1365,7 +1366,8 @@ export function borgDangerOneKill(
   /** Danger from physical attacks **/
   let v1 = borgDangerPhysical(world, g, facts, fullDamage);
 
-  if (world.self.timeThisPanel > 1200 || world.clock > 25000) v1 = div(v1, 5);
+  // borg_danger_one_kill (5cea6de0a) relaxes danger after a long stay on this level.
+  if (world.self.timeThisPanel > 1200 || world.clock - getFightState(world).began > 25000) v1 = div(v1, 5);
 
   if (hasFlag(facts, "NEVER_BLOW")) v1 = 0;
   if (hasFlag(facts, "NEVER_MOVE") && d > 1) v1 = 0;
@@ -1529,7 +1531,7 @@ export function borgDangerOneKill(
     v2 = bV2;
   }
 
-  if (world.self.timeThisPanel > 1200 || world.clock > 25000) v2 = div(v2, 5);
+  if (world.self.timeThisPanel > 1200 || world.clock - getFightState(world).began > 25000) v2 = div(v2, 5);
 
   if (hasFlag(facts, "MULTIPLY") && clevel < 20) v2 = v2 + div(v2 * 12, 10);
 
