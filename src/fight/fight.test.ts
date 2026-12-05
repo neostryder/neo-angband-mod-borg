@@ -239,10 +239,13 @@ describe("borgHeal (caution.c:60)", () => {
       ctx.world.clock = 100;
       expect(borgHeal(ctx, 0)).toEqual({ code, args: { handle: 1 } });
 
+      /* A different cure leaves the elapsed-time throttle in effect. */
       ctx.world.clock = 101;
-      expect(borgQuaffCrit(ctx, false)).toEqual({ code: "quaff", args: { handle: 2 } });
-      ctx.world.clock = 102;
       expect(borgQuaffCrit(ctx, false)).toBeNull();
+      ctx.world.clock = 102;
+      expect(borgQuaffCrit(ctx, true)).toEqual({ code: "quaff", args: { handle: 2 } });
+      ctx.world.clock = 103;
+      expect(borgQuaffCrit(ctx, false)).toEqual({ code: "quaff", args: { handle: 2 } });
     },
   );
 });
