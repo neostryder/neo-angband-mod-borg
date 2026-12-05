@@ -232,6 +232,7 @@ export interface LevelFacts {
   scaryGuyOnLevel: boolean;
   morgothOnLevel: boolean;
   breederLevel: boolean;
+  breederCount: number;
   vaultOnLevel: boolean;
   /** Depth the Borg believes it is on. */
   depth: number;
@@ -245,6 +246,7 @@ export function makeLevelFacts(): LevelFacts {
     scaryGuyOnLevel: false,
     morgothOnLevel: false,
     breederLevel: false,
+    breederCount: 0,
     vaultOnLevel: false,
     depth: 0,
   };
@@ -279,8 +281,8 @@ export class BorgWorld {
   /** A forced level update restarts exploration (borg-think-dungeon.c:1195, 2113). */
   resetLevel = false;
 
-  /** Morgoth's sighting clock starts at one (borg-update.c:2017). */
-  lastMorgoth = 1;
+  /** Morgoth's last known sighting on this level. */
+  lastMorgoth = 0;
 
   /** No hunted unique has depth 127 (borg-update.c:2294-2300). */
   depthHuntedUnique = 127;
@@ -340,6 +342,7 @@ export class BorgWorld {
     this.self.timeThisPanel = 1;
     this.self.timesTwitch = 0;
     this.self.escapes = 0;
+    this.self.temp.needSeeInvis = 0;
 
     /*
      * "Mega-Hack" light/detection timestamp resets (borg-update.c:2075-2091)

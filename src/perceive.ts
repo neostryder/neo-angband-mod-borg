@@ -36,7 +36,7 @@ import {
   BORG_VIEW,
 } from "./world/grid.js";
 import { BI } from "./trait/trait-index.js";
-import { borgCaveFloorBold } from "./flow/flow-consts.js";
+import { borgCaveFloorBold, borgCaveFloorGrid } from "./flow/flow-consts.js";
 import type { BorgWorld } from "./world/model.js";
 import { makeLevelFacts } from "./world/model.js";
 import {
@@ -86,7 +86,7 @@ export function perceive(
   if (newLevel) {
     world.wipeLevel(p.depth);
     world.resetLevel = false;
-    world.lastMorgoth = 1;
+    world.lastMorgoth = 0;
     memo.lastDepth = p.depth;
     memo.initialized = true;
   }
@@ -183,10 +183,17 @@ function ingestMap(world: BorgWorld, view: BorgView): void {
       if (!c.known && !c.inView) continue;
 
       const g = world.map.at(x, y);
+      const wasFloor = borgCaveFloorGrid(g);
       /* Unseen terrain keeps the excavation result (borg-update.c:287-295). */
       if (c.feat !== FEAT.NONE && (c.inView || !(g.info & BORG_IGNORE_MAP))) {
         g.feat = c.feat;
         if (c.inView) g.info &= ~BORG_IGNORE_MAP;
+      }
+      // borg_update_map (5cea6de0a) reopens detection when remembered terrain changes the route.
+      if (wasFloor !== borgCaveFloorGrid(g)) {
+        world.self.whenWizardLight = 0;
+        world.self.whenDetectWalls = 0;
+        world.invalidateDanger();
       }
       g.trap = c.trap;
       g.vault = c.vault === true;
@@ -371,11 +378,8 @@ function ingestMonsters(
     if (idx === undefined) {
       idx = world.kills.alloc();
       byMidx.set(m.id, idx);
-      /* borg_new_kill (borg-flow-kill.c:813): a monster appearing right after an
-       * unexplained attack is assumed to BE the thing that attacked, so the fear
-       * that attack raised is dropped and the monster's own danger takes over.
-       * Without this the Borg would carry both at once and refuse to fight. */
-      if (world.clock < world.self.temp.needSeeInvis + 5) {
+      /* borg_new_kill (5cea6de0a) leaves regional fear in place during the detection window. */
+      if (world.clock - world.self.temp.needSeeInvis > 45) {
         clearLocalRegionFear(world);
       }
     }

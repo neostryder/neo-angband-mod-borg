@@ -566,6 +566,13 @@ it.each([Spell.REVEAL_MONSTERS, Spell.DETECTION])("uses %s as the only invisible
   expect(getFightState(ctx.world).pending).toEqual({ code: "cast", args: { spell: book.spells[0]!.sidx } });
 });
 
+it.each([[45, 10], [46, 0]] as const)("scores invisible detection at age %i", (age, score) => {
+  const { ctx } = defenseScenario({}, [Spell.DETECTION]);
+  ctx.world.clock = 100;
+  ctx.world.self.temp.needSeeInvis = ctx.world.clock - age;
+  expect(defenseScore(ctx, BD.DETECT_INVISO)).toBe(score);
+});
+
 const morgoth: NonNullable<Scenario["monsters"]>[number] = {
   raceIndex: 99, race: "Morgoth, Lord of Darkness", grid: { x: 28, y: 12 },
   raceFlags: ["UNIQUE", "QUESTOR", "EVIL"], hp: 20000, maxHp: 20000,

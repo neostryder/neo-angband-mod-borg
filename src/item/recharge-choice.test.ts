@@ -56,6 +56,8 @@ describe("enchanting names the item it enchants (borg-item-enchant.c, #85)", () 
     const ctx: BorgContext = { world: new BorgWorld(), view: { ...base, equipment: () => equipment, inventory: () => [scroll] }, act: makeFakeActions(), rng: makeBorgRng() };
     for (const [k, v] of [[BI.LIGHT, 1], [BI.NEED_ENCHANT_TO_A, 1], [BI.AENCH_ARM, 1]] as const) ctx.world.self.trait[k] = v;
     expect(borgEnchanting(ctx)).toEqual({ code: "read", args: { handle: 5, tgtitem: { handle: 22 } } });
+    ctx.world.clock = 4502;
+    expect(borgEnchanting(ctx, { clock: 4502, began: 1000 })).toBeNull();
   });
 });
 

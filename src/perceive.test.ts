@@ -51,6 +51,17 @@ function makeCtx(scenario: Parameters<typeof makeScenarioView>[0]): {
 }
 
 describe("previous HP wiring", () => {
+  it("opens mapping and wizard-light cooldowns after a known wall changes", () => {
+    const world = new BorgWorld();
+    const memo = makePerceiveMemo();
+    const view = (feat: number) => makeScenarioView({ cells: { "9,9": { feat } } });
+    perceive(world, view(FEAT.GRANITE), memo);
+    world.self.whenWizardLight = world.self.whenDetectWalls = 100;
+    perceive(world, view(FEAT.FLOOR), memo);
+    expect(world.self.whenWizardLight).toBe(0);
+    expect(world.self.whenDetectWalls).toBe(0);
+  });
+
   it("spreads regional fear to adjacent rows even far across the map", () => {
     const borg = createBorg({ resolvers: { spellMessages: [{
       index: 2, levels: [{ message: "", blindMessage: "Something casts a spell.", missMessage: "" }],
@@ -71,7 +82,8 @@ describe("previous HP wiring", () => {
     const memo = makePerceiveMemo();
     const base = { width: 120, player: { grid: { x: 88, y: 22 }, depth: 3 } };
     perceive(world, makeScenarioView(base), memo);
-    world.clock = world.self.temp.needSeeInvis = 101;
+    world.clock = 101;
+    world.self.temp.needSeeInvis = 55;
     const fear = getFearCaches(world).region2d;
     fear[3]![8] = fear[5]![8] = 30;
     perceive(world, makeScenarioView({ ...base, monsters: [{ id: 7, grid: { x: 90, y: 22 } }] }), memo);

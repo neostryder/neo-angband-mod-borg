@@ -601,11 +601,7 @@ function borgFollowKill(ctx: BorgContext, flow: FlowState, i: number): void {
     return;
   }
 
-  /* prevent overflows */
-  if (w.clock > 20000) {
-    w.kills.delete(i, w);
-    return;
-  }
+  /* borg_follow_kill (5cea6de0a) leaves expiry to the age of the record. */
 
   /* Some never move, and some are asleep: no reason to follow them, but forget
    * one the Borg is standing on. */

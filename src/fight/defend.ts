@@ -690,7 +690,8 @@ function auxBanishment(ctx: BorgContext, fs: FightState, p1: number): number {
 function auxInviso(ctx: BorgContext, fs: FightState, p1: number): number {
   const fa = 25;
   if (trait(ctx, BI.ISFORGET) || trait(ctx, BI.ISBLIND) || trait(ctx, BI.ISCONFUSED) || ctx.world.self.temp.seeInv) return 0;
-  if (ctx.world.clock > ctx.world.self.temp.needSeeInvis + 5) return 0;
+  // borg_defend_aux_inviso (5cea6de0a) can answer an unseen hit for 45 decisions.
+  if (ctx.world.clock - ctx.world.self.temp.needSeeInvis > 45) return 0;
   if (p1 > av(ctx) * 2) return 0;
   if (
     !borgSlot(ctx, TV.POTION, SVAL.potion.detect_invis!) &&

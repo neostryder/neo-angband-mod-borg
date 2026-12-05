@@ -306,8 +306,8 @@ function locateAttacker(
   r: number,
 ): number {
   if (isInvisibleAttacker(who)) {
-    /* borg.need_see_invis = borg_t: ask for detect-invisible from now on. */
-    w.self.temp.needSeeInvis = w.clock;
+    /* borg_locate_kill (5cea6de0a) lets the detection window expire before refreshing it. */
+    if (w.clock - w.self.temp.needSeeInvis > 50) w.self.temp.needSeeInvis = w.clock;
     return 0;
   }
 
@@ -612,7 +612,7 @@ export function borgReactMessages(
       for (const entry of tables.spellInvisible) {
         if (borgMessageContains(msg, entry.message)) {
           raiseFear(borgFearSpell(world, entry.index));
-          world.self.temp.needSeeInvis = world.clock;
+          if (world.clock - world.self.temp.needSeeInvis > 50) world.self.temp.needSeeInvis = world.clock;
           break;
         }
       }

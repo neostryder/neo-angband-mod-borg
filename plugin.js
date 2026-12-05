@@ -543,6 +543,7 @@ function makeLevelFacts() {
     scaryGuyOnLevel: false,
     morgothOnLevel: false,
     breederLevel: false,
+    breederCount: 0,
     vaultOnLevel: false,
     depth: 0
   };
@@ -567,8 +568,8 @@ var BorgWorld = class {
   seeded = false;
   /** A forced level update restarts exploration (borg-think-dungeon.c:1195, 2113). */
   resetLevel = false;
-  /** Morgoth's sighting clock starts at one (borg-update.c:2017). */
-  lastMorgoth = 1;
+  /** Morgoth's last known sighting on this level. */
+  lastMorgoth = 0;
   /** No hunted unique has depth 127 (borg-update.c:2294-2300). */
   depthHuntedUnique = 127;
   liveUniques = 0;
@@ -618,6 +619,7 @@ var BorgWorld = class {
     this.self.timeThisPanel = 1;
     this.self.timesTwitch = 0;
     this.self.escapes = 0;
+    this.self.temp.needSeeInvis = 0;
     this.self.whenCallLight = 0;
     this.self.whenWizardLight = 0;
     this.self.whenDetectTraps = 0;
@@ -2193,6 +2195,38 @@ function getFearCaches(world) {
   return getDangerState(world).fear;
 }
 
+// src/fight/state.ts
+var STATES2 = /* @__PURE__ */ new WeakMap();
+function getFightState(world) {
+  let st2 = STATES2.get(world);
+  if (!st2) {
+    st2 = {
+      simulate: true,
+      pending: null,
+      tempX: [],
+      tempY: [],
+      tempN: 0,
+      successfulTarget: 0,
+      targetClosest: 0,
+      fightingUnique: 0,
+      fightingSummoner: false,
+      fightingEvilUnique: false,
+      tAntisummon: 0,
+      began: 0,
+      timeTown: 0,
+      playsRisky: false
+    };
+    STATES2.set(world, st2);
+  }
+  return st2;
+}
+function idiv(a, b) {
+  return Math.trunc(a / b);
+}
+function iabs(a) {
+  return a < 0 ? -a : a;
+}
+
 // src/danger/danger.ts
 function div(a, b) {
   return Math.trunc(a / b);
@@ -3225,7 +3259,7 @@ function borgDangerOneKill(ctx, y, x, c, i, average, fullDamage) {
   if (fullDamage) q = div(q + 9, 10) * 10;
   if (q <= 10) q = 10;
   let v1 = borgDangerPhysical(world, g, facts, fullDamage);
-  if (world.self.timeThisPanel > 1200 || world.clock > 25e3) v1 = div(v1, 5);
+  if (world.self.timeThisPanel > 1200 || world.clock - getFightState(world).began > 25e3) v1 = div(v1, 5);
   if (hasFlag(facts, "NEVER_BLOW")) v1 = 0;
   if (hasFlag(facts, "NEVER_MOVE") && d > 1) v1 = 0;
   if (hasFlag(facts, "MULTIPLY") && clevel < 20) v1 = v1 + div(v1 * 15, 10);
@@ -3326,7 +3360,7 @@ function borgDangerOneKill(ctx, y, x, c, i, average, fullDamage) {
     }
     v2 = bV2;
   }
-  if (world.self.timeThisPanel > 1200 || world.clock > 25e3) v2 = div(v2, 5);
+  if (world.self.timeThisPanel > 1200 || world.clock - getFightState(world).began > 25e3) v2 = div(v2, 5);
   if (hasFlag(facts, "MULTIPLY") && clevel < 20) v2 = v2 + div(v2 * 12, 10);
   if (facts.hasFriends && clevel < 20) v2 = v2 + div(v2 * 12, 10);
   if (!kill.awake) {
@@ -4880,38 +4914,6 @@ function has(d, role) {
 }
 function addHas(d, role, n) {
   d.has.set(role, (d.has.get(role) ?? 0) + n);
-}
-
-// src/fight/state.ts
-var STATES2 = /* @__PURE__ */ new WeakMap();
-function getFightState(world) {
-  let st2 = STATES2.get(world);
-  if (!st2) {
-    st2 = {
-      simulate: true,
-      pending: null,
-      tempX: [],
-      tempY: [],
-      tempN: 0,
-      successfulTarget: 0,
-      targetClosest: 0,
-      fightingUnique: 0,
-      fightingSummoner: false,
-      fightingEvilUnique: false,
-      tAntisummon: 0,
-      began: 0,
-      timeTown: 0,
-      playsRisky: false
-    };
-    STATES2.set(world, st2);
-  }
-  return st2;
-}
-function idiv(a, b) {
-  return Math.trunc(a / b);
-}
-function iabs(a) {
-  return a < 0 ? -a : a;
 }
 
 // src/store/store.ts
@@ -6827,10 +6829,6 @@ function borgFollowKill(ctx, flow, i) {
     w.kills.delete(i, w);
     return;
   }
-  if (w.clock > 2e4) {
-    w.kills.delete(i, w);
-    return;
-  }
   if (has2("NEVER_MOVE") || !kill.awake) {
     if (oy === w.self.c.y && ox === w.self.c.x) w.kills.delete(i, w);
     return;
@@ -7390,8 +7388,7 @@ function borgQuaffCrit(ctx, noCheck, d) {
     if (cmd2) st2.whenLastQuaff = borgT;
     return cmd2;
   }
-  if (st2.whenLastQuaff > borgT - 4 && st2.whenLastQuaff <= borgT && ctx.rng.randint1(100) < 75)
-    return null;
+  if (borgT - st2.whenLastQuaff > 4 && ctx.rng.randint1(100) < 75) return null;
   if (trait3(ctx, 231 /* ACCW */) < 2) return null;
   const cmd = borgQuaffPotion(ctx, sval, d);
   if (cmd) st2.whenLastQuaff = borgT;
@@ -10869,7 +10866,8 @@ function borgShopEquipment(ctx, shopNum, inStore, d, wearDeps) {
   return ctx.act.shopExit();
 }
 function borgThinkStore(ctx, shopNum, d, wearDeps) {
-  if (ctx.world.clock >= 2e4 && ctx.world.clock <= 20010) {
+  const age = ctx.world.clock - (d?.began ?? 0);
+  if (age >= 2e4 && age <= 20010) {
     return ctx.act.shopExit();
   }
   d?.mem?.visited.add(shopNum);
@@ -11015,6 +11013,8 @@ function isMeleeWeapon(item) {
 }
 function borgEnchanting(ctx, d, playerHas2) {
   if (trait3(ctx, 112 /* ISBLIND */) || trait3(ctx, 114 /* ISCONFUSED */)) return null;
+  const maxAge = trait3(ctx, 105 /* CDEPTH */) ? 5500 : 3501;
+  if (clockOf(ctx, d) - (d?.began ?? 0) > maxAge) return null;
   const decurse = borgDecurseAny(ctx, d, playerHas2);
   if (decurse) return decurse;
   if (trait3(ctx, 105 /* CDEPTH */)) return null;
@@ -11388,7 +11388,7 @@ function borgRecover(ctx, d, playerHas2) {
       const lightCmd = borgCheckLightOnly(ctx, d, playerHas2);
       if (lightCmd) return lightCmd;
       ctx.world.self.timeThisPanel = 0;
-      ctx.world.self.temp.needSeeInvis = clockOf(ctx, d) - 50;
+      ctx.world.self.temp.needSeeInvis = clockOf(ctx, d);
       return ctx.act.rest(REST_COMPLETE);
     }
   }
@@ -14751,7 +14751,7 @@ function auxBanishment(ctx, fs, p1) {
 function auxInviso(ctx, fs, p1) {
   const fa = 25;
   if (trait3(ctx, 121 /* ISFORGET */) || trait3(ctx, 112 /* ISBLIND */) || trait3(ctx, 114 /* ISCONFUSED */) || ctx.world.self.temp.seeInv) return 0;
-  if (ctx.world.clock > ctx.world.self.temp.needSeeInvis + 5) return 0;
+  if (ctx.world.clock - ctx.world.self.temp.needSeeInvis > 45) return 0;
   if (p1 > av(ctx) * 2) return 0;
   if (!borgSlot(ctx, TV.POTION, SVAL.potion.detect_invis) && !borgSlot(ctx, TV.SCROLL, SVAL.scroll.detect_invis) && !borgEquipsStaffFail(ctx, SVAL.staff.detect_invis) && !borgEquipsStaffFail(ctx, SVAL.staff.detect_evil) && !borgSpellOkayFail(ctx, 61 /* SENSE_INVISIBLE */, fa) && !borgSpellOkayFail(ctx, 22 /* DETECTION */, fa) && !borgSpellOkayFail(ctx, 11 /* REVEAL_MONSTERS */, fa) && !borgEquipsItem(ctx, "act_detect_invis", true) && !borgEquipsItem(ctx, "act_detect_evil", true))
     return 0;
@@ -16328,11 +16328,10 @@ function borgNearMonsterType(ctx, dist4) {
   const px = w.self.c.x;
   const py = w.self.c.y;
   let breederCount = 0;
-  if (clevel <= 20) {
-    for (const [, kill] of w.kills.entries()) {
-      if (kill.isMultiplier) breederCount += 1;
-    }
+  for (const [, kill] of w.kills.entries()) {
+    if (kill.isMultiplier) breederCount += 1;
   }
+  w.facts.breederCount = breederCount;
   let morgoth = false;
   for (const [i, kill] of w.kills.entries()) {
     const info = byId.get(kill.mIdx);
@@ -16811,6 +16810,7 @@ function borgThinkDungeon(ctx, session) {
     w.resetLevel = true;
     return ctx.act.hold();
   }
+  if (w.clock >= 2147483647 - 3e3) return null;
   {
     const cmd = NOT_PORTED();
     if (cmd) return cmd;
@@ -16819,7 +16819,6 @@ function borgThinkDungeon(ctx, session) {
     const cmd = borgPickUpHere(ctx, session);
     if (cmd) return cmd;
   }
-  if (w.clock >= 3e4) return null;
   if (w.clock - st2.borgBegan >= 1e4) {
     g.leaving = true;
     g.fleeing = true;
@@ -16842,15 +16841,10 @@ function borgThinkDungeon(ctx, session) {
     g.leaving = true;
     g.fleeing = true;
   }
-  let breeders = 0;
-  const facts = getDangerGlobals(w).resolveFacts;
-  for (const [i, k] of w.kills.entries()) {
-    if (!k.awake) continue;
-    if (facts(ctx, i).flags.has("MULTIPLY")) breeders += 1;
-  }
+  const breeders = w.facts.breederCount;
   if (breeders >= 3) w.facts.breederLevel = true;
   if (breeders >= Math.min(T(ctx, 35 /* CLEVEL */) + 2, 5) && (T(ctx, 38 /* RECALL */) <= 0 || T(ctx, 35 /* CLEVEL */) < 35)) {
-    if (!g.ignoring && w.clock >= 2500) g.ignoring = true;
+    if (!g.ignoring && w.clock - st2.borgBegan >= 2500) g.ignoring = true;
     g.leaving = true;
     g.fleeing = true;
   }
@@ -17235,7 +17229,7 @@ function borgThinkDungeon(ctx, session) {
   if (g.recalling && borgDanger(ctx, self.c.y, self.c.x, 1, true, false) <= 0) {
     return ctx.act.rest(9);
   }
-  if (T(ctx, 105 /* CDEPTH */) === 0 && w.clock - st2.borgBegan > 800 || w.clock > 28e3)
+  if (T(ctx, 105 /* CDEPTH */) === 0 && w.clock - st2.borgBegan > 800 || w.clock - st2.borgBegan > 28e3)
     w.resetLevel = true;
   self.noRetreat = 5;
   if (dg.avoidance < T(ctx, 27 /* CURHP */) * 2) {
@@ -17631,7 +17625,7 @@ function isInvisibleAttacker(who) {
 }
 function locateAttacker(w, names, who, r) {
   if (isInvisibleAttacker(who)) {
-    w.self.temp.needSeeInvis = w.clock;
+    if (w.clock - w.self.temp.needSeeInvis > 50) w.self.temp.needSeeInvis = w.clock;
     return 0;
   }
   const wanted = raceNameOf(who).toLowerCase();
@@ -17860,7 +17854,7 @@ function borgReactMessages(world, messages, visibleIds, names = /* @__PURE__ */ 
       for (const entry of tables.spellInvisible) {
         if (borgMessageContains(msg, entry.message)) {
           raiseFear(borgFearSpell(world, entry.index));
-          world.self.temp.needSeeInvis = world.clock;
+          if (world.clock - world.self.temp.needSeeInvis > 50) world.self.temp.needSeeInvis = world.clock;
           break;
         }
       }
@@ -17893,7 +17887,7 @@ function perceive(world, view, memo, tables = emptyMessageTables(), valuation = 
   if (newLevel) {
     world.wipeLevel(p.depth);
     world.resetLevel = false;
-    world.lastMorgoth = 1;
+    world.lastMorgoth = 0;
     memo.lastDepth = p.depth;
     memo.initialized = true;
   }
@@ -17948,9 +17942,15 @@ function ingestMap(world, view) {
       if (!c) continue;
       if (!c.known && !c.inView) continue;
       const g = world.map.at(x, y);
+      const wasFloor = borgCaveFloorGrid(g);
       if (c.feat !== FEAT.NONE && (c.inView || !(g.info & BORG_IGNORE_MAP))) {
         g.feat = c.feat;
         if (c.inView) g.info &= ~BORG_IGNORE_MAP;
+      }
+      if (wasFloor !== borgCaveFloorGrid(g)) {
+        world.self.whenWizardLight = 0;
+        world.self.whenDetectWalls = 0;
+        world.invalidateDanger();
       }
       g.trap = c.trap;
       g.vault = c.vault === true;
@@ -18060,7 +18060,7 @@ function ingestMonsters(world, view, raceSymbol) {
     if (idx === void 0) {
       idx = world.kills.alloc();
       byMidx.set(m.id, idx);
-      if (world.clock < world.self.temp.needSeeInvis + 5) {
+      if (world.clock - world.self.temp.needSeeInvis > 45) {
         clearLocalRegionFear(world);
       }
     }
@@ -18270,6 +18270,7 @@ function itemChoiceAnswer(controller) {
 }
 function createBorg(opts = {}) {
   const world = new BorgWorld();
+  world.clock = 10;
   const rng = makeBorgRng(opts.rngSeed);
   const memo = makePerceiveMemo();
   setBorgCfg(opts.cfg ?? {});
@@ -18325,9 +18326,8 @@ function createBorg(opts = {}) {
     const depth = view.player().depth;
     if (world.resetLevel || depth !== lastDepth) {
       const fs = getFightState(world);
-      if (!world.resetLevel && lastDepth <= 0) fs.timeTown = 0;
+      if (lastDepth < 0 || lastDepth === 0 && depth > 0) fs.timeTown = 0;
       else fs.timeTown += world.clock - fs.began;
-      world.clock = 1e3;
       session.flow.state.borgTAntisummon = 0;
       fs.tAntisummon = 0;
       fs.began = world.clock;

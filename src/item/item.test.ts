@@ -317,6 +317,15 @@ describe("consumables", () => {
     expect(cmd.args.handle).toBe(9);
   });
 
+  it.each([[4, true], [5, false]] as const)("uses the critical-cure throttle at age %i", (age, quaffs) => {
+    const ctx = makeCtx({}, { inventory: [item({ tval: TV.POTION, sval: SVAL.potion.cure_critical! })] }, { ACCW: 3 });
+    ctx.rng.randint1 = () => 1;
+    ctx.world.clock = 100;
+    expect(borgQuaffCrit(ctx, true)).not.toBeNull();
+    ctx.world.clock += age;
+    expect(borgQuaffCrit(ctx, false)?.code ?? null).toBe(quaffs ? "quaff" : null);
+  });
+
   it("borg_quaff_crit conserves the last two CCW (ACCW < 2)", () => {
     const inv: Loadout = {
       inventory: [item({ tval: TV.POTION, sval: SVAL.potion.cure_critical! })],

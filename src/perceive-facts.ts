@@ -98,13 +98,12 @@ export function borgNearMonsterType(ctx: BorgContext, dist: number): void {
   const px = w.self.c.x;
   const py = w.self.c.y;
 
-  // borg_near_monster_type (446e6b26c) judges a swarm using the full count.
+  // borg_update (5cea6de0a) counts sleeping and awake breeders for both caution and the fear scan (446e6b26c).
   let breederCount = 0;
-  if (clevel <= 20) {
-    for (const [, kill] of w.kills.entries()) {
-      if (kill.isMultiplier) breederCount += 1;
-    }
+  for (const [, kill] of w.kills.entries()) {
+    if (kill.isMultiplier) breederCount += 1;
   }
+  w.facts.breederCount = breederCount;
   let morgoth = false;
 
   for (const [i, kill] of w.kills.entries()) {

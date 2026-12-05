@@ -66,8 +66,8 @@ function quaffState(world: BorgWorld): QuaffState {
 
 /**
  * borg_quaff_crit(no_check): quaff Cure Critical Wounds, the conserved emergency
- * heal (use.c:45). With no_check, drink unconditionally; otherwise avoid drinking
- * twice within 4 turns (75% of the time) and keep the last two in reserve.
+ * heal (use.c:45). With no_check, drink unconditionally. The checked path uses
+ * the elapsed-turn throttle and keeps the last two in reserve.
  */
 export function borgQuaffCrit(
   ctx: BorgContext,
@@ -84,13 +84,8 @@ export function borgQuaffCrit(
     return cmd;
   }
 
-  /* Avoid drinking CCW twice in a row (use.c:58). */
-  if (
-    st.whenLastQuaff > borgT - 4 &&
-    st.whenLastQuaff <= borgT &&
-    ctx.rng.randint1(100) < 75
-  )
-    return null;
+  /* borg_quaff_crit (5cea6de0a) applies the random throttle after four turns. */
+  if (borgT - st.whenLastQuaff > 4 && ctx.rng.randint1(100) < 75) return null;
 
   /* Save the last two for a real emergency (use.c:63). */
   if (trait(ctx, BI.ACCW) < 2) return null;
