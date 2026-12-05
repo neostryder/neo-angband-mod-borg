@@ -137,16 +137,12 @@ export function borgHeal(ctx: BorgContext, danger: number): AgentCommand | null 
       const c = firstCmd(borgQuaffPotion(ctx, SVAL.potion.star_healing!), borgQuaffPotion(ctx, SVAL.potion.life!));
       if (c) return c;
     }
+    /* borg_heal (borg-caution.c:156): an earlier cure must leave the CCW timer alone. */
     if (danger < curhp + cswHeal) {
-      const c = firstCmd(
-        borgEat(ctx, TV.MUSHROOM, SVAL.mush.cure_mind!),
-        borgQuaffPotion(ctx, SVAL.potion.cure_serious!),
-        borgQuaffCrit(ctx, false),
-        borgQuaffPotion(ctx, SVAL.potion.healing!),
-        borgUseStaffFail(ctx, SVAL.staff.healing!),
-        borgActivateItem(ctx, "act_cure_confusion"),
-        borgUseStaffFail(ctx, SVAL.staff.curing!),
-      );
+      const c = borgEat(ctx, TV.MUSHROOM, SVAL.mush.cure_mind!) ??
+        borgQuaffPotion(ctx, SVAL.potion.cure_serious!) ?? borgQuaffCrit(ctx, false) ??
+        borgQuaffPotion(ctx, SVAL.potion.healing!) ?? borgUseStaffFail(ctx, SVAL.staff.healing!) ??
+        borgActivateItem(ctx, "act_cure_confusion") ?? borgUseStaffFail(ctx, SVAL.staff.curing!);
       if (c) return c;
     }
     /* teleport-staff-then-heal branch (caution.c:172). */
@@ -162,16 +158,12 @@ export function borgHeal(ctx: BorgContext, danger: number): AgentCommand | null 
       const c = borgQuaffPotion(ctx, SVAL.potion.healing!);
       if (c) return c;
     }
+    /* borg_heal (borg-caution.c:219): an earlier blindness cure saves a CCW potion. */
     if (!(cls === 0 && curhp > idiv(maxhp, 4) && trait(ctx, BI.ESP))) {
-      const c = firstCmd(
-        borgEat(ctx, TV.MUSHROOM, SVAL.mush.fast_recovery!),
-        borgQuaffPotion(ctx, SVAL.potion.cure_light!),
-        borgQuaffPotion(ctx, SVAL.potion.cure_serious!),
-        borgQuaffCrit(ctx, true),
-        borgUseStaffFail(ctx, SVAL.staff.healing!),
-        borgUseStaffFail(ctx, SVAL.staff.curing!),
-        borgQuaffPotion(ctx, SVAL.potion.healing!),
-      );
+      const c = borgEat(ctx, TV.MUSHROOM, SVAL.mush.fast_recovery!) ??
+        borgQuaffPotion(ctx, SVAL.potion.cure_light!) ?? borgQuaffPotion(ctx, SVAL.potion.cure_serious!) ??
+        borgQuaffCrit(ctx, true) ?? borgUseStaffFail(ctx, SVAL.staff.healing!) ??
+        borgUseStaffFail(ctx, SVAL.staff.curing!) ?? borgQuaffPotion(ctx, SVAL.potion.healing!);
       if (c) return c;
     }
   }
@@ -272,8 +264,9 @@ export function borgHeal(ctx: BorgContext, danger: number): AgentCommand | null 
     const c = firstCmd(borgQuaffPotion(ctx, SVAL.potion.cure_serious!), borgActivateItem(ctx, "act_cure_serious"));
     if (c) return c;
   }
+  /* borg_heal (borg-caution.c:377): an available activation saves a CCW potion. */
   if (pctDown >= 50 && pctDown <= 55 && danger < curhp + ccwHeal && ccwHeal > idiv(danger, 3)) {
-    const c = firstCmd(borgActivateItem(ctx, "act_cure_critical"), borgQuaffCrit(ctx, false));
+    const c = borgActivateItem(ctx, "act_cure_critical") ?? borgQuaffCrit(ctx, false);
     if (c) return c;
   }
   if (danger >= curhp && danger < maxhp && curhp < 50 && danger < ccwHeal) {
@@ -341,33 +334,23 @@ export function borgHeal(ctx: BorgContext, danger: number): AgentCommand | null 
   /* Cures - not mid-fight (caution.c:503). */
   if (danger > idiv(av(ctx) * 2, 10)) return null;
 
+  /* borg_heal (borg-caution.c:509): use CCW to buy time if the poison cures fail. */
   if (trait(ctx, BI.ISPOISONED) && curhp < idiv(maxhp, 2)) {
-    const c = firstCmd(
-      borgSpellFail(ctx, Spell.CURE_POISON, 60),
-      borgSpellFail(ctx, Spell.HERBAL_CURING, 60),
-      borgQuaffPotion(ctx, SVAL.potion.cure_poison!),
-      borgActivateItem(ctx, "act_cure_body"),
-      borgActivateItem(ctx, "act_cure_critical"),
-      borgActivateItem(ctx, "act_cure_full"),
-      borgUseStaff(ctx, SVAL.staff.curing!),
-      borgEat(ctx, TV.MUSHROOM, SVAL.mush.fast_recovery!),
-      borgEat(ctx, TV.MUSHROOM, SVAL.mush.purging!),
-      borgQuaffCrit(ctx, true),
-      borgSpellFail(ctx, Spell.HEALING, 60),
-      borgSpellFail(ctx, Spell.HOLY_WORD, 60),
-      borgUseStaffFail(ctx, SVAL.staff.healing!),
-    );
+    const c = borgSpellFail(ctx, Spell.CURE_POISON, 60) ?? borgSpellFail(ctx, Spell.HERBAL_CURING, 60) ??
+      borgQuaffPotion(ctx, SVAL.potion.cure_poison!) ?? borgActivateItem(ctx, "act_cure_body") ??
+      borgActivateItem(ctx, "act_cure_critical") ?? borgActivateItem(ctx, "act_cure_full") ??
+      borgUseStaff(ctx, SVAL.staff.curing!) ?? borgEat(ctx, TV.MUSHROOM, SVAL.mush.fast_recovery!) ??
+      borgEat(ctx, TV.MUSHROOM, SVAL.mush.purging!) ?? borgQuaffCrit(ctx, true) ??
+      borgSpellFail(ctx, Spell.HEALING, 60) ?? borgSpellFail(ctx, Spell.HOLY_WORD, 60) ??
+      borgUseStaffFail(ctx, SVAL.staff.healing!);
     if (c) return c;
   }
 
+  /* borg_heal (borg-caution.c:598): lighter potions can stop the bleeding before CCW is needed. */
   if (trait(ctx, BI.ISCUT) && (curhp < idiv(maxhp, 3) || ctx.rng.randint0(100) < 20)) {
-    const c = firstCmd(
-      borgQuaffPotion(ctx, SVAL.potion.cure_serious!),
-      borgQuaffPotion(ctx, SVAL.potion.cure_light!),
-      borgQuaffCrit(ctx, curhp < 10),
-      borgSpell(ctx, Spell.MINOR_HEALING),
-      borgQuaffPotion(ctx, SVAL.potion.cure_critical!),
-    );
+    const c = borgQuaffPotion(ctx, SVAL.potion.cure_serious!) ?? borgQuaffPotion(ctx, SVAL.potion.cure_light!) ??
+      borgQuaffCrit(ctx, curhp < 10) ?? borgSpell(ctx, Spell.MINOR_HEALING) ??
+      borgQuaffPotion(ctx, SVAL.potion.cure_critical!);
     if (c) return c;
   }
 
