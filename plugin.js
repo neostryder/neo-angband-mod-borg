@@ -13833,7 +13833,7 @@ function borgCautionPhase(ctx, emergency, turns) {
 function borgCautionTeleport(ctx, emergency, turns) {
   const dis = 100;
   const min = idiv(dis, 2);
-  if (!trait3(ctx, 211 /* ATELEPORT */) || !trait3(ctx, 212 /* AESCAPE */)) return false;
+  if (!trait3(ctx, 211 /* ATELEPORT */) && !trait3(ctx, 212 /* AESCAPE */)) return false;
   let n = 0;
   for (let k = 0; k < 100; k++) {
     let y = 0;

@@ -10,7 +10,7 @@ import { getDangerGlobals } from "../danger/index.js";
 import { getFightState } from "./state.js";
 import * as magic from "../item/magic.js";
 import { BI } from "../trait/trait-index.js";
-import { borgEscape } from "./escape.js";
+import { borgCautionTeleport, borgEscape } from "./escape.js";
 
 const branches = [
   { name: "level 3", danger: 105, level: 20, cls: "Warrior" },
@@ -19,6 +19,21 @@ const branches = [
   { name: "level 6", danger: 65, level: 40, cls: "Mage" },
   { name: "level 8", danger: 0, level: 40, cls: "Warrior" },
 ] as const;
+
+it.each([[1, 0, true], [0, 1, true], [0, 0, false]] as const)(
+  "checks safe landing zones with teleport=%i and escape=%i", (teleport, escape, safe) => {
+    const { ctx } = scene(branches[0], false, 100);
+    ctx.world.map.at(60, 10).feat = FEAT.FLOOR;
+    ctx.world.self.trait[BI.ATELEPORT] = teleport;
+    ctx.world.self.trait[BI.AESCAPE] = escape;
+    let samplingX = false;
+    ctx.rng.randSpread = (center) => {
+      samplingX = !samplingX;
+      return samplingX ? center : center + 50;
+    };
+    expect(borgCautionTeleport(ctx, 0, 1)).toBe(safe);
+  },
+);
 
 function scene(branch: typeof branches[number], onStair: boolean, elapsed: number) {
   const world = new BorgWorld();
