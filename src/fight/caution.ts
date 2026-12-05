@@ -11,8 +11,9 @@
  * nasty-situation detection, the surrounded check, the flee/leave goal flags,
  * the class-ordered heal/defend attempt, the restock check, the *** Stairs ***
  * section, starvation relief, desperate stairs, strategic retreat, the escape
- * attempt, *** Back away ***, late confusion and fear cures, and the final
- * emergency ez-heal, recall and recall waiting. The item and flow subsystems
+ * attempt, *** Back away ***, late confusion and fear cures, late flee checks,
+ * and the final emergency ez-heal, recall and recall waiting. The item and
+ * flow subsystems handle food and light maintenance later in the think ladder.
  * handle food and light maintenance later in the think ladder.
  *
  * Back away is the one that matters most in ordinary play and it is the easiest
@@ -679,6 +680,24 @@ export function borgCaution(
       borgActivateItem(ctx, "act_cure_mind", itemDeps) ?? borgActivateItem(ctx, "act_rage_bless_resist", itemDeps) ??
       borgActivateItem(ctx, "act_rem_fear_pois", itemDeps) ?? borgSpellFail(ctx, Spell.HOLY_WORD, 25);
     if (cure) return cure;
+  }
+
+  const curhp = trait(ctx, BI.CURHP);
+  const maxhp = trait(ctx, BI.MAXHP);
+  const depth = trait(ctx, BI.CDEPTH);
+
+  /* borg_caution (borg-caution.c:1893): low HP can warrant leaving when healing reserves are scarce. */
+  if ((curhp < idiv(maxhp, 3) || (curhp < idiv(maxhp, 2) && curhp < trait(ctx, BI.CLEVEL) * 3)) &&
+    trait(ctx, BI.ACCW) < 3 && trait(ctx, BI.AHEAL) < 1 && depth && ctx.rng.randint0(100) < 25) {
+    self.goal.leaving = true;
+    self.goal.fleeing = true;
+  }
+
+  /* borg_caution (borg-caution.c:1919): bleeding or poison can force a retreat even with reserves. */
+  if ((trait(ctx, BI.ISCUT) || trait(ctx, BI.ISPOISONED)) &&
+    curhp < idiv(maxhp, 2) && depth && ctx.rng.randint0(100) < 25) {
+    self.goal.leaving = true;
+    self.goal.fleeing = true;
   }
 
   /* borg_caution spends reserve healing before recall and unknown items. */
