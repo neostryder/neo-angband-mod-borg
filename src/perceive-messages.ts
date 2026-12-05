@@ -356,6 +356,8 @@ export function borgReactMessages(
   tables: BorgMessageTables = emptyMessageTables(),
 ): number {
   let deleted = 0;
+  /* borg_parse_aux and generate_keypress (9d062a64d, 42cd156ac) gate combat for the current batch. */
+  let ignoreCombat = !!world.self.trait[BI.ISPARALYZED];
 
   /* hit_dist (borg-update.c:1771): 1, unless a teleport or quake moved things.
    * The port has no QUAKE / SPELL_ reaction yet, so the nominal value stands. */
@@ -375,9 +377,13 @@ export function borgReactMessages(
   for (const raw of messages) {
     const msg = raw.trim();
     if (!msg) continue;
+    if (msg === "You have been knocked out." || /^You are paraly[sz]ed[.!]?$/u.test(msg)) {
+      ignoreCombat = true;
+      continue;
+    }
 
     /* Deaths (borg-update.c:2785: DIED -> borg_delete_kill within 20). */
-    if (anyPrefix(msg, PREFIX_KILL) || anySuffix(msg, SUFFIX_DIED)) {
+    if (!ignoreCombat && (anyPrefix(msg, PREFIX_KILL) || anySuffix(msg, SUFFIX_DIED))) {
       const k = locateStaleKill(world, visibleIds, 20);
       if (k > 0) {
         world.kills.delete(k, world);
@@ -389,7 +395,7 @@ export function borgReactMessages(
     /* Blink / teleport (borg-update.c:1701: BLINK -> relocate/forget). With no
      * new position known, forget the nearest stale record so the borg does not
      * flow to where the monster used to be. */
-    if (anySuffix(msg, SUFFIX_BLINK)) {
+    if (!ignoreCombat && anySuffix(msg, SUFFIX_BLINK)) {
       const k = locateStaleKill(world, visibleIds, 20);
       if (k > 0) {
         world.kills.delete(k, world);
@@ -576,6 +582,8 @@ export function borgReactMessages(
       world.self.temp.shield = false;
       continue;
     }
+
+    if (ignoreCombat) continue;
 
     /* MISS_BY (borg-messages.c:457/466, resolved at borg-update.c:2814 and
      * feared at :2881). */

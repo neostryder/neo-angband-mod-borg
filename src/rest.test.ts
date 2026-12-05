@@ -101,6 +101,18 @@ describe("the message template parser", () => {
 });
 
 describe("an attacker the Borg cannot see", () => {
+  it.each(["You have been knocked out.", "You are paralysed!"])("resumes combat reactions in the batch after %s", (message) => {
+    const player = { grid: AWAY };
+    const world = new BorgWorld();
+    const memo = makePerceiveMemo();
+    perceive(world, makeScenarioView({ player, messages: [message, "Something hits you.", "The air about you becomes charged."] }), memo, BLOWS);
+    expect(fearHere(world)).toBe(0);
+    expect(world.self.goal.recalling).toBeGreaterThan(0);
+
+    perceive(world, makeScenarioView({ player, messages: ["Something hits you."] }), memo, BLOWS);
+    expect(fearHere(world)).toBe(4);
+  });
+
   it("raises regional fear from an unseen spellcaster", () => {
     const world = new BorgWorld();
     const view = makeScenarioView({ messages: ["Something shouts."] });

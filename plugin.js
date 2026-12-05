@@ -17655,6 +17655,7 @@ function whoBefore(msg, m) {
 }
 function borgReactMessages(world, messages, visibleIds, names = /* @__PURE__ */ new Map(), tables = emptyMessageTables()) {
   let deleted = 0;
+  let ignoreCombat = !!world.self.trait[119 /* ISPARALYZED */];
   const hitDist = 1;
   const cdepth = world.self.trait[105 /* CDEPTH */] ?? 0;
   const hitFear = 4 * (Math.trunc(cdepth / 5) + 1);
@@ -17666,7 +17667,11 @@ function borgReactMessages(world, messages, visibleIds, names = /* @__PURE__ */ 
   for (const raw of messages) {
     const msg = raw.trim();
     if (!msg) continue;
-    if (anyPrefix(msg, PREFIX_KILL) || anySuffix(msg, SUFFIX_DIED)) {
+    if (msg === "You have been knocked out." || /^You are paraly[sz]ed[.!]?$/u.test(msg)) {
+      ignoreCombat = true;
+      continue;
+    }
+    if (!ignoreCombat && (anyPrefix(msg, PREFIX_KILL) || anySuffix(msg, SUFFIX_DIED))) {
       const k = locateStaleKill(world, visibleIds, 20);
       if (k > 0) {
         world.kills.delete(k, world);
@@ -17674,7 +17679,7 @@ function borgReactMessages(world, messages, visibleIds, names = /* @__PURE__ */ 
       }
       continue;
     }
-    if (anySuffix(msg, SUFFIX_BLINK)) {
+    if (!ignoreCombat && anySuffix(msg, SUFFIX_BLINK)) {
       const k = locateStaleKill(world, visibleIds, 20);
       if (k > 0) {
         world.kills.delete(k, world);
@@ -17833,6 +17838,7 @@ function borgReactMessages(world, messages, visibleIds, names = /* @__PURE__ */ 
       world.self.temp.shield = false;
       continue;
     }
+    if (ignoreCombat) continue;
     const missSuffix = SUFFIX_MISS_BY.find((s) => msg.endsWith(s));
     if (missSuffix !== void 0) {
       const who = msg.slice(0, msg.length - missSuffix.length);
