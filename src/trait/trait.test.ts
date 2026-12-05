@@ -219,12 +219,17 @@ describe("borg_notice equipment derivation", () => {
     expect(ctx.world.self.trait[BI.WB_ACID]).toBe(0);
   });
 
-  it("reads slay multipliers per race flag (last-writer-wins)", () => {
+  it("keeps the strongest slays across equipment slots", () => {
     const weapon = item({ tval: 9, dd: 1, ds: 4, weight: 30, slays: ["EVIL_2", "UNDEAD_5"] });
-    const ctx = mkCtx({}, equipArray({ 0: weapon }));
+    const ring = item({ tval: 21, slays: ["UNDEAD_3", "DEMON_5"] });
+    const boots = item({ tval: TV.BOOTS });
+    const ctx = mkCtx({}, equipArray({ 0: weapon, 2: ring, 11: boots }));
     borgNotice(ctx);
     expect(ctx.world.self.trait[BI.WS_EVIL]).toBe(2);
     expect(ctx.world.self.trait[BI.WS_UNDEAD]).toBe(5);
+    expect(ctx.world.self.trait[BI.WS_DEMON]).toBe(5);
+    expect(ctx.world.self.trait[BI.WK_UNDEAD]).toBe(1);
+    expect(ctx.world.self.trait[BI.WK_DEMON]).toBe(1);
   });
 });
 
