@@ -15883,6 +15883,17 @@ function borgCaution(ctx, flow) {
     const cure = borgEat(ctx, TV.MUSHROOM, SVAL.mush.cure_mind) ?? borgQuaffPotion(ctx, SVAL.potion.boldness) ?? borgQuaffPotion(ctx, SVAL.potion.heroism) ?? borgQuaffPotion(ctx, SVAL.potion.berserk) ?? borgSpellFail(ctx, 119 /* BERSERK_STRENGTH */, 25) ?? borgSpellFail(ctx, 62 /* HEROISM */, 25) ?? borgActivateItem(ctx, "act_cure_paranoia", itemDeps) ?? borgActivateItem(ctx, "act_hero", itemDeps) ?? borgActivateItem(ctx, "act_shero", itemDeps) ?? borgActivateItem(ctx, "act_cure_mind", itemDeps) ?? borgActivateItem(ctx, "act_rage_bless_resist", itemDeps) ?? borgActivateItem(ctx, "act_rem_fear_pois", itemDeps) ?? borgSpellFail(ctx, 82 /* HOLY_WORD */, 25);
     if (cure) return cure;
   }
+  const curhp = trait3(ctx, 27 /* CURHP */);
+  const maxhp = trait3(ctx, 28 /* MAXHP */);
+  const depth = trait3(ctx, 105 /* CDEPTH */);
+  if ((curhp < idiv(maxhp, 3) || curhp < idiv(maxhp, 2) && curhp < trait3(ctx, 35 /* CLEVEL */) * 3) && trait3(ctx, 231 /* ACCW */) < 3 && trait3(ctx, 214 /* AHEAL */) < 1 && depth && ctx.rng.randint0(100) < 25) {
+    self.goal.leaving = true;
+    self.goal.fleeing = true;
+  }
+  if ((trait3(ctx, 116 /* ISCUT */) || trait3(ctx, 115 /* ISPOISONED */)) && curhp < idiv(maxhp, 2) && depth && ctx.rng.randint0(100) < 25) {
+    self.goal.leaving = true;
+    self.goal.fleeing = true;
+  }
   if (trait3(ctx, 27 /* CURHP */) < idiv(trait3(ctx, 28 /* MAXHP */), 10) || posDanger > trait3(ctx, 27 /* CURHP */) && trait3(ctx, 211 /* ATELEPORT */) + trait3(ctx, 212 /* AESCAPE */) <= 2 && trait3(ctx, 27 /* CURHP */) < idiv(trait3(ctx, 28 /* MAXHP */), 4) || trait3(ctx, 215 /* AEZHEAL */) > 5 && trait3(ctx, 27 /* CURHP */) < idiv(trait3(ctx, 28 /* MAXHP */), 4) || trait3(ctx, 28 /* MAXHP */) - trait3(ctx, 27 /* CURHP */) >= 600 && fs.fightingUnique && trait3(ctx, 105 /* CDEPTH */) >= 85) {
     const c = borgQuaffPotion(ctx, SVAL.potion.star_healing) ?? borgQuaffPotion(ctx, SVAL.potion.healing) ?? borgQuaffPotion(ctx, SVAL.potion.life);
     if (c) return c;

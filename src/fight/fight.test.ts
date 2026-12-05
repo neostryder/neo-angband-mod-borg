@@ -290,6 +290,43 @@ describe("borgCaution (caution.c:799)", () => {
     },
   );
 
+  it.each([
+    { reason: "HP below one third", traits: { CURHP: 30 }, draw: 24, flees: true },
+    { reason: "HP below half and three times level", traits: { CURHP: 40, CLEVEL: 15 }, draw: 24, flees: true },
+    { reason: "HP at three times level", traits: { CURHP: 45, CLEVEL: 15 }, draw: 24, flees: false },
+    { reason: "three critical cures", traits: { CURHP: 30, ACCW: 3 }, draw: 24, flees: false },
+    { reason: "one healing reserve", traits: { CURHP: 30, AHEAL: 1 }, draw: 24, flees: false },
+    { reason: "in town", traits: { CURHP: 30, CDEPTH: 0 }, draw: 24, flees: false },
+    { reason: "low HP at the RNG cutoff", traits: { CURHP: 30 }, draw: 25, flees: false },
+    { reason: "bleeding below half HP", traits: { CURHP: 45, ISCUT: 1 }, draw: 24, flees: true },
+    { reason: "poisoned below half HP with reserves", traits: { CURHP: 45, ISPOISONED: 1, ACCW: 3, AHEAL: 1 }, draw: 24, flees: true },
+    { reason: "poisoned at half HP", traits: { CURHP: 50, ISPOISONED: 1 }, draw: 24, flees: false },
+    { reason: "bleeding at the RNG cutoff", traits: { CURHP: 45, ISCUT: 1 }, draw: 25, flees: false },
+  ])("checks late fleeing for $reason", ({ traits, draw, flees }) => {
+    const ctx = makeCtx({}, { MAXHP: 100, CLEVEL: 10, CDEPTH: 1, LIGHT: 1, ...traits });
+    getDangerGlobals(ctx.world).avoidance = 100;
+    ctx.rng.randint0 = () => draw;
+    expect(borgCaution(ctx, makeFlowState())).toBeNull();
+    expect(ctx.world.self.goal).toMatchObject({ leaving: flees, fleeing: flees });
+  });
+
+  it("rolls separately for low HP and poison when both can trigger fleeing", () => {
+    const ctx = makeCtx({}, { CURHP: 30, MAXHP: 100, CLEVEL: 10, CDEPTH: 1, LIGHT: 1, ISPOISONED: 1 });
+    getDangerGlobals(ctx.world).avoidance = 100;
+    const draws = [99, 25, 24];
+    ctx.rng.randint0 = () => draws.shift() ?? 99;
+    expect(borgCaution(ctx, makeFlowState())).toBeNull();
+    expect(ctx.world.self.goal).toMatchObject({ leaving: true, fleeing: true });
+  });
+
+  it("recalls on the turn the late low-HP check starts fleeing", () => {
+    const ctx = makeCtx({}, { CURHP: 30, MAXHP: 100, CLEVEL: 10, CDEPTH: 1, LIGHT: 1 });
+    getDangerGlobals(ctx.world).avoidance = 100;
+    getThinkSession(ctx.world).resolvers.activateHandle = (_ctx, activation) => activation === "act_recall" ? 77 : null;
+    ctx.rng.randint0 = () => 0;
+    expect(borgCaution(ctx, makeFlowState())).toEqual({ code: "activate", args: { handle: 77 } });
+  });
+
   it("spends reserve healing at critically low HP even without local danger", () => {
     const ctx = emergency(0, { CURHP: 9 }, [item({ tval: TV.POTION, sval: SVAL.potion.star_healing! })]);
     expect(borgCaution(ctx, makeFlowState())).toEqual({ code: "quaff", args: { handle: 1 } });
