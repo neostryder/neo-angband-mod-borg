@@ -235,12 +235,12 @@ export function borgHeal(ctx: BorgContext, danger: number): AgentCommand | null 
   }
   if (fs.fightingUnique >= 10) return null;
 
-  /* Percent-of-the-time heal gate (caution.c:324). */
+  /* borg_heal (b5747369b) heals more often when the roll is higher. */
   let chance = ctx.rng.randint0(100);
-  if (fs.fightingUnique) chance -= 10;
-  if (danger >= curhp && danger < maxhp) chance -= 75;
+  if (fs.fightingUnique) chance += 10;
+  if (danger >= curhp && danger < maxhp) chance += 75;
   else if (cls !== CLASS_PRIEST && cls !== CLASS_PALADIN) chance -= 25;
-  if (fs.playsRisky) chance += 5;
+  if (fs.playsRisky) chance -= 5;
   if (
     ((pctDown <= 15 && chance < 98) ||
       (pctDown >= 16 && pctDown <= 25 && chance < 95) ||

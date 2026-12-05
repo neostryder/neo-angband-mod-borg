@@ -15660,10 +15660,10 @@ function borgHeal(ctx, danger2) {
   }
   if (fs.fightingUnique >= 10) return null;
   let chance = ctx.rng.randint0(100);
-  if (fs.fightingUnique) chance -= 10;
-  if (danger2 >= curhp && danger2 < maxhp) chance -= 75;
+  if (fs.fightingUnique) chance += 10;
+  if (danger2 >= curhp && danger2 < maxhp) chance += 75;
   else if (cls !== CLASS_PRIEST && cls !== CLASS_PALADIN) chance -= 25;
-  if (fs.playsRisky) chance += 5;
+  if (fs.playsRisky) chance -= 5;
   if ((pctDown <= 15 && chance < 98 || pctDown >= 16 && pctDown <= 25 && chance < 95 || pctDown >= 26 && pctDown <= 50 && chance < 80 || pctDown >= 51 && pctDown <= 65 && chance < 50 || pctDown >= 66 && pctDown <= 74 && chance < 25 || pctDown >= 75 && chance < 1) && !trait3(ctx, 118 /* ISHEAVYSTUN */) && !trait3(ctx, 117 /* ISSTUN */) && !trait3(ctx, 115 /* ISPOISONED */) && !trait3(ctx, 116 /* ISCUT */))
     return null;
   if (pctDown >= 30 && (pctDown <= 40 || trait3(ctx, 35 /* CLEVEL */) < 10) && danger2 < curhp + clwHeal && clwHeal > idiv(danger2, 3)) {

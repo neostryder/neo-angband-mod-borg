@@ -223,6 +223,18 @@ describe("borgAttack through perceive", () => {
 
 describe("borgHeal (caution.c:60)", () => {
   it.each([
+    { reason: "lethal danger", danger: 60, roll: 10, unique: 0, risky: false, heals: true },
+    { reason: "a unique opponent", danger: 10, roll: 75, unique: 1, risky: false, heals: true },
+    { reason: "risky play", danger: 10, roll: 82, unique: 0, risky: true, heals: false },
+  ])("adjusts the chance to heal for $reason", ({ danger, roll, unique, risky, heals }) => {
+    const ctx = makeCtx({}, { CURHP: 60, MAXHP: 100, CLEVEL: 20, CLASS: classIndexFromName("Priest") });
+    ctx.view.inventory = () => [item({ tval: TV.POTION, sval: SVAL.potion.cure_serious! })];
+    ctx.rng.randint0 = () => roll;
+    Object.assign(getFightState(ctx.world), { fightingUnique: unique, playsRisky: risky });
+    expect(borgHeal(ctx, danger)).toEqual(heals ? { code: "quaff", args: { handle: 1 } } : null);
+  });
+
+  it.each([
     { affliction: "confusion", traits: { ISCONFUSED: 1 }, hp: 80, tval: TV.MUSHROOM, sval: SVAL.mush.cure_mind!, code: "eat" },
     { affliction: "blindness", traits: { ISBLIND: 1 }, hp: 80, tval: TV.MUSHROOM, sval: SVAL.mush.fast_recovery!, code: "eat" },
     { affliction: "poison", traits: { ISPOISONED: 1 }, hp: 40, tval: TV.POTION, sval: SVAL.potion.cure_poison!, code: "quaff" },
