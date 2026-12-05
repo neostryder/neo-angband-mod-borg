@@ -1,10 +1,7 @@
 /**
  * Curse removal - a faithful port of borg-item-decurse.c.
  *
- * Each helper checks for a decurse means (Remove Curse scroll / staff / spell /
- * *Remove Curse* / an act_remove_curse activation) and, if found, returns the
- * command. The specific cursed item is then chosen by the engine menu (the C
- * pressed the item letter after invoking the effect); that selection is deferred.
+ * The item handle carries the choice that C made by pressing its slot key.
  *
  * The swap subsystem (weapon_swap / armour_swap / decurse_*_swap) is a separate
  * borg module (borg-trait-swap) not part of P8.5, so borg_decurse_armour/weapon
@@ -17,7 +14,7 @@ import type { BorgContext, AgentCommand } from "./types.js";
 import { BI } from "../trait/trait-index.js";
 import { TV, SVAL } from "./svals.js";
 import type { ItemDeps } from "./deps.js";
-import { hasSlot } from "./deps.js";
+import { hasSlot, trait, withItemTarget } from "./deps.js";
 import { Spell, borgSpell, borgSpellOkayFail } from "./magic.js";
 import {
   borgReadScroll,
@@ -71,15 +68,16 @@ function decurseCommand(
 }
 
 /**
- * borg_decurse_any (decurse.c:111): if any equipped/carried item is cursed
- * (BI_FIRST_CURSED) and a decurse means exists, use it.
+ * borg_decurse_any (borg-item-decurse.c:111-147): target the item noticed first.
+ * The engine defaults to the first known curse, like the C menu's Enter key.
  */
 export function borgDecurseAny(
   ctx: BorgContext,
   d?: ItemDeps,
   playerHas?: (flag: string) => boolean,
 ): AgentCommand | null {
-  if (!ctx.world.self.trait[BI.FIRST_CURSED]) return null;
+  const target = trait(ctx, BI.FIRST_CURSED);
+  if (!target) return null;
   if (!decurseMeans(ctx, d, playerHas)) return null;
-  return decurseCommand(ctx, d);
+  return withItemTarget(ctx, decurseCommand(ctx, d), target - 1);
 }

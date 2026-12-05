@@ -16,7 +16,9 @@ import { panelCol, panelRow } from "../world/panel.js";
 import { makeScenarioView, makeFakeActions, type Scenario } from "../harness.js";
 import { makeBorgRng } from "../rng.js";
 import type { BorgContext } from "../context.js";
-import { BI } from "../trait/trait-index.js";
+import { BI, BORG_EQUIP, BORG_INVEN, BORG_QUILL } from "../trait/trait-index.js";
+import { borgNotice } from "../trait/trait.js";
+import { borgEnchanting } from "./item-enchant.js";
 import {
   SVAL,
   TV,
@@ -79,6 +81,7 @@ function item(p: Partial<ItemView>): ItemView {
 interface Loadout {
   inventory?: ItemView[];
   equipment?: Array<ItemView | null>;
+  quiver?: ItemView[];
   spellbooks?: SpellbookView[];
 }
 
@@ -94,6 +97,7 @@ function makeCtx(
     ...base,
     inventory: () => (gear.inventory ?? []).map((i) => ({ ...i })),
     equipment: () => (gear.equipment ?? []).map((i) => (i ? { ...i } : null)),
+    quiver: () => gear.quiver ?? [],
     spellbooks: () => gear.spellbooks ?? [],
   };
   // Seed self position/class from the view player.
@@ -105,6 +109,29 @@ function makeCtx(
   }
   return { world, view, act: makeFakeActions(), rng: makeBorgRng(), bookKind: (tval) => ({ tval, sval: 1 }) };
 }
+
+describe("Remove Curse item selection", () => {
+  it.each([
+    [true, true, 10, BORG_EQUIP | BORG_QUILL | BORG_INVEN],
+    [false, true, 20, BORG_QUILL | BORG_INVEN],
+    [false, false, 30, BORG_INVEN],
+  ])("targets the first curse with worn gear %s and quiver %s", (worn, quivered, handle, locations) => {
+    const armour = item({ handle: 10, tval: TV.HARD_ARMOR, curses: ["vulnerability"] });
+    const ammo = item({ handle: 20, tval: TV.ARROW, number: 20, curses: ["vulnerability"] });
+    const pack = item({ ...armour, handle: 30 });
+    const scroll = item({ handle: 3, tval: TV.SCROLL, sval: SVAL.scroll.remove_curse! });
+    const bow = item({ handle: 4, tval: TV.BOW, sval: SVAL.bow.long_bow!, pval: 3 });
+    const ctx = makeCtx({ cells: { "20,12": { glow: true } } }, {
+      inventory: [scroll, pack, ...(quivered ? [ammo] : [])],
+      equipment: [null, bow, worn ? armour : null],
+      quiver: quivered ? [ammo] : [],
+    });
+    borgNotice(ctx);
+    expect(borgEnchanting(ctx)).toEqual({ code: "read", args: { handle: 3, tgtitem: { handle } } });
+    expect(ctx.world.itemChoice).toBe(handle);
+    expect(ctx.world.self.trait[BI.WHERE_CURSED]).toBe(locations);
+  });
+});
 
 /** A Mage spellbook (book 0) holding Magic Missile at sidx 0. */
 function mageBook(overrides: Partial<SpellView> = {}): SpellbookView {
