@@ -11,8 +11,6 @@
  *   AgentView does not expose, so with the default empty activation[] it
  *   contributes 0. Ported structurally as a no-op scan; wire activation counts
  *   in to enable it.
- * - The spellbook reward (power.c:1770-1829) needs borg_get_spell_entry (the
- *   magic subsystem); omitted with a caveat (amt_book stays 0 by default).
  * - Weapon/armour backup values are produced by borgNotice. Tactical actions and
  *   SR-availability folds remain outside the data/value leaf.
  * - spell_chance / spell_stat come from the spell seam / class map.
@@ -58,7 +56,7 @@ export function borgPower(ctx: BorgContext, opts: BorgTraitOpts = {}): number {
 
   let value = 0;
   value += powerEquipment(t, d, R, equip, cls);
-  value += powerInventory(t, d, R, equip, cls);
+  value += powerInventory(ctx, t, d, R, equip, cls);
 
   /* Deep-level prep bonus (power.c:1899). Scan surface..maxdepth+50, stop at
    * the first depth the borg is not prepared for. */
@@ -416,6 +414,7 @@ function speedReward(speed: number, worships: boolean): number {
 
 /** borg_power_inventory (power.c:1122). */
 function powerInventory(
+  ctx: BorgContext,
   t: number[],
   d: BorgDerived,
   R: ResolvedOpts,
@@ -727,8 +726,23 @@ function powerInventory(
   )
     value += 5000;
 
-  /* Books (power.c:1768): needs the magic subsystem's spell tables; omitted
-   * (amt_book is 0 by default). */
+  /* borg_power_inventory (borg-power.c:1768-1829) values the spells a carried book makes available. */
+  const className = ctx.view.player().cls;
+  for (const [index, book] of ctx.view.spellbooks().entries()) {
+    const copies = d.amtBook[index];
+    if (!copies) continue;
+    const spells = book.spells.slice(0, 9);
+    if (ctx.bookKind?.(book.tval, book.name, className)?.dungeon) {
+      for (const spell of spells) {
+        if (spell.level <= t[BI.MAXCLEVEL]! && spell.mana <= t[BI.MAXSP]!) value += 15000;
+      }
+    } else {
+      const level = Math.min(99, ...spells.map((spell) => spell.level));
+      if (level > 5 && level >= t[BI.MAXCLEVEL]! + 2) continue;
+      value += 500000;
+      if (copies >= 2 && t[BI.STR]! > 5) value += 10000;
+    }
+  }
 
   /* Encumbrance penalty from weight (power.c:1834). */
   if (t[BI.WEIGHT]! > Math.trunc(t[BI.CARRY]! / 2)) {

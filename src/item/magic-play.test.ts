@@ -266,7 +266,7 @@ describe.skipIf(CLASS_JSON === null)("spell progression through the engine and A
       const handle = run.carry(bidx);
       const { ctx } = await run.read();
       const book = run.player.cls.magic.books[bidx]!;
-      expect(ctx.bookKind!(book.tvalIdx, book.name)).toEqual({ tval: book.tvalIdx, sval: book.sval });
+      expect(ctx.bookKind!(book.tvalIdx, book.name, cls)).toEqual({ tval: book.tvalIdx, sval: book.sval, dungeon: book.dungeon });
       expect(borgBookPossessed(ctx, bidx)).toBe(true);
       expect(borgBookHandle(ctx, bidx)).toBe(handle);
       const command = borgPlayMagic(ctx, true)!;

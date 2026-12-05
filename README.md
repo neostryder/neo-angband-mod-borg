@@ -112,6 +112,8 @@ flowchart TD
 
 *Source of truth: `src/controller.ts`, `src/think.ts`, and `src/think-ladder.ts`. The magic rungs study spells from carried books and test untried spells in town. Ring swaps compare both slots and check danger with the simulated equipment. The destroy-valueless rung remains unported.*
 
+The Borg counts carried books for its class. It values usable town books and dungeon books with spells within its level and mana limits, including when it evaluates a sale or a move to Home.
+
 The discard memory names the one object the Borg threw away by its `objectId`. When a drop leaves no surviving id, as when a split stack gives the dropped part a new id, the memory falls back to the item kind as "tval:sval". The action facade has no inscription command, so the port remembers the object where the C would inscribe it. Chests follow `borg_play_step` (`borg-flow.c:781-816`). The Borg disarms a chest whose trap the player knows and is stronger than a lock (pval above 1) when its disarm skill minus the trap's pval reaches the chest fail tolerance of 7. It opens a chest with no known trap or one already disarmed, and it forgets a chest that has left the grid. Book prices and activation prices match `borg_object_value_known` (`borg-item-analyze.c:43-259`): books use their kind cost, and an activation adds no separate price bonus.
 
 The port in `src/` and the mod you install are not quite the same thing. The installed mod depends on `plugin.ts`, which builds the Borg from resolvers the game supplies, and for a long time most of those did not exist.
