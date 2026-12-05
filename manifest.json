@@ -8,7 +8,7 @@
     "api": ">=2.3.0 <3.0.0",
     "runtime": "in-process",
     "engine": {
-      "range": ">=1.23.0-beta.4",
+      "range": ">=1.23.0-beta.5",
       "because": "The first Neo Angband release with mod API 2.1.0, so the Borg learns which uniques are dead, whether a chest's trap is known, a stable ID for each item, and how long each timed effect has left."
     },
     "dependencies": {
