@@ -201,6 +201,8 @@ export interface FlowState {
   /* borg_data arrays, flattened row-major (y * W + x). */
   readonly cost: Uint8Array;
   readonly flow: Uint8Array;
+  /** Grid index of the shop door named by the committed flow, or -1. */
+  shopEntry: number;
   readonly hard: Uint8Array;
   readonly know: Uint8Array;
   readonly icky: Uint8Array;
@@ -258,6 +260,7 @@ export function createFlowState(hooks: FlowHooks = defaultFlowHooks()): FlowStat
   return {
     cost: new Uint8Array(DATA_SIZE),
     flow: new Uint8Array(DATA_SIZE),
+    shopEntry: -1,
     hard,
     know: new Uint8Array(DATA_SIZE),
     icky: new Uint8Array(DATA_SIZE),
@@ -407,9 +410,12 @@ export function borgFlowEnqueueGrid(
   flow: FlowState,
   y: number,
   x: number,
+  enterShop = false,
 ): void {
   const w = ctx.world;
   const gi = dataIdx(x, y);
+
+  if (!enterShop && featIsShop(w.map.at(x, y).feat)) return;
 
   /* Avoid icky grids */
   if (flow.icky[gi]) return;
@@ -548,15 +554,9 @@ export function borgFlowSpread(
           continue;
       }
 
-      /* Avoid shop entries when not heading to that shop */
-      if (
-        w.self.goal.shop >= 0 &&
-        featIsShop(ag.feat) &&
-        ag.store !== w.self.goal.shop &&
-        y !== w.self.c.y &&
-        x !== w.self.c.x
-      )
-        continue;
+      /* borg_flow_spread allows a shop goal. The shop flow seeds that door,
+       * and the origin stays reachable so the Borg can leave an entrance. */
+      if (featIsShop(ag.feat) && (x !== w.self.c.x || y !== w.self.c.y)) continue;
 
       /* Avoid traps if low level -- unless brave */
       if (ag.trap && !ag.glyph && !twitchy) {
@@ -610,6 +610,7 @@ export function borgFlowCommit(
   ctx: BorgContext,
   flow: FlowState,
   why: number,
+  shopEntry = -1,
 ): boolean {
   const w = ctx.world;
   const cost = flow.cost[dataIdx(w.self.c.x, w.self.c.y)]!;
@@ -617,6 +618,7 @@ export function borgFlowCommit(
   if (cost >= 250) return false;
 
   flow.flow.set(flow.cost);
+  flow.shopEntry = shopEntry;
   w.self.goal.type = why;
   return true;
 }
@@ -877,7 +879,9 @@ export function borgFlowOld(
       const y = w.self.c.y + ddy_ddd[i]!;
       if (!w.map.inBounds(x, y)) continue;
 
-      const c = flow.flow[dataIdx(x, y)]! * 10;
+      const grid = dataIdx(x, y);
+      if (featIsShop(w.map.at(x, y).feat) && flow.shopEntry !== grid) continue;
+      const c = flow.flow[grid]! * 10;
 
       /* Never backtrack */
       if (c > bC) continue;

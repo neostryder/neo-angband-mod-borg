@@ -166,12 +166,13 @@ const BEST_SLOTS: readonly Slot[] = [
 export function borgBestStuff(
   ctx: BorgContext,
   shopNum: number,
+  inStore: boolean,
   d?: WearDeps,
   stores?: StoreDeps,
 ): AgentCommand | null {
   if (shopNum !== BORG_HOME) return null;
   const goal = ctx.world.self.goal;
-  if (goal.doBest) {
+  if (goal.doBest && inStore) {
     if (borgHomeFull(ctx, stores) || borgInventoryFull(ctx, stores)) return null;
     const pack = packItems(ctx);
     const home = homeWares(ctx);
@@ -236,20 +237,24 @@ export function borgBestStuff(
     if (choice.home) {
       if (worn?.number) {
         if (borgHomeFull(ctx, stores)) continue;
-        return ctx.act.shopSell(worn.handle, worn.number);
+        return inStore ? ctx.act.shopSell(worn.handle, worn.number) : ctx.act.hold();
       }
       if (borgInventoryFull(ctx, stores)) continue;
       const item = homeWares(ctx).find(matches);
       if (!item) return null;
+      if (!inStore) return ctx.act.hold();
       choice.home = false;
       return ctx.act.shopBuy(item.index, 1);
     }
+    /* borg_one_step_wearing_best can change equipment at Home in C. The
+     * intent gate requires play phase, so leave with the plan still pending. */
     if (worn?.number) {
       if (borgInventoryFull(ctx, stores)) continue;
-      return ctx.act.takeoff(worn.handle);
+      return inStore ? ctx.act.shopExit() : ctx.act.takeoff(worn.handle);
     }
     const item = [...packItems(ctx), ...ctx.view.equipment().filter((entry): entry is ItemView => entry !== null)].find(matches);
     if (!item) return null;
+    if (inStore) return ctx.act.shopExit();
     plan[n] = null;
     return ctx.act.wear(item.handle);
   }

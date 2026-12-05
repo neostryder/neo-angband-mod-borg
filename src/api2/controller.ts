@@ -130,8 +130,11 @@ export function createTick(bridge: Bridge, borg: Decider): Tick {
     if (world === null) return;
 
     let facade = createActFacade();
-    let command = borg.controller(world.view, facade.act);
-    for (let pass = 0; pass < MAX_EXTRA_PASSES && bridge.loadoutsPending(); pass++) {
+    /* An unidentified store still needs an exit command because borg_think dispatches by screen. */
+    const shopNum = world.facts.shopnum;
+    const canDecide = input.phase === "play" || (shopNum !== null && shopNum >= 0);
+    let command = canDecide ? borg.controller(world.view, facade.act) : facade.act.shopExit();
+    for (let pass = 0; canDecide && pass < MAX_EXTRA_PASSES && bridge.loadoutsPending(); pass++) {
       if ((await bridge.settleLoadouts()) === 0) break;
       borg.rewind();
       facade = createActFacade();

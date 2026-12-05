@@ -164,6 +164,17 @@ describe("recharge continuation across API2 retries", () => {
 });
 
 describe("one tick", () => {
+  it("leaves an open store when the known view has no shop number", async () => {
+    const game = fakeGame();
+    const decide = vi.fn(() => WALK);
+    const tick = createTick(bridge(), decider(decide));
+    await tick(game.mod, game.input({ phase: "store" }));
+    expect(game.submitted.map(({ intent }) => intent)).toEqual([
+      { kind: "command", command: { code: "shop-exit" } },
+    ]);
+    expect(decide).not.toHaveBeenCalled();
+  });
+
   it("submits the targets, under a fresh token, and then the command", async () => {
     const game = fakeGame();
     const order: string[] = [];
