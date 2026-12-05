@@ -501,8 +501,8 @@ export function borgThinkDungeonLight(
 
   const noLight = !T(ctx, BI.LIGHT);
   if (noLight && T(ctx, BI.CDEPTH) >= 1) {
-    /* The recall countdown advances during nine turns of rest (borg-think-dungeon-util.c:164-170). */
-    if (w.self.goal.recalling) return ctx.act.rest(9);
+    /* borg_caution (f51461807) keeps Recall waits safe even when the light is out. */
+    if (w.self.goal.recalling && !T(ctx, BI.ISPOISONED) && !T(ctx, BI.ISCUT)) return ctx.act.rest(9);
 
     /* Wear stuff and see if it glows (util:172). */
     const wear = borgWearStuff(ctx, deps);
@@ -1329,6 +1329,7 @@ export function borgThinkDungeon(
   /*** Wait for recall (:2089) ***/
   if (
     g.recalling &&
+    !T(ctx, BI.ISPOISONED) && !T(ctx, BI.ISCUT) &&
     borgDanger(ctx, self.c.y, self.c.x, 1, true, false) <= 0
   ) {
     /* Recall waits last nine turns (borg-think-dungeon.c:2090-2099). */

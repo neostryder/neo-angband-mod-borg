@@ -15795,9 +15795,13 @@ function borgCaution(ctx, flow) {
     const swap = borgBackupSwap(ctx, posDanger, session.ctx === ctx ? buildItemDeps(session) : void 0);
     if (swap) return swap;
   }
-  if (ctx.world.self.goal.recalling && borgCheckRest(ctx, flow, ctx.world.self.c.y, ctx.world.self.c.x) && trait3(ctx, 105 /* CDEPTH */) && !trait3(ctx, 109 /* ISHUNGRY */)) {
+  if (ctx.world.self.goal.recalling && borgCheckRest(ctx, flow, ctx.world.self.c.y, ctx.world.self.c.x) && trait3(ctx, 105 /* CDEPTH */) && !trait3(ctx, 109 /* ISHUNGRY */) && !trait3(ctx, 115 /* ISPOISONED */) && !trait3(ctx, 116 /* ISCUT */)) {
     ctx.world.self.inShop = false;
     return ctx.act.rest(500);
+  }
+  if (ctx.world.self.goal.fleeing && ctx.world.self.goal.recalling) {
+    const heal = borgHeal(ctx, posDanger);
+    if (heal) return heal;
   }
   const ratio = ctx.world.self.gameRatio;
   if (ctx.world.self.goal.recalling && ctx.world.self.goal.recalling <= ratio * 2 && !trait3(ctx, 105 /* CDEPTH */)) {
@@ -16675,7 +16679,7 @@ function borgThinkDungeonLight(ctx, session) {
   }
   const noLight2 = !T(ctx, 26 /* LIGHT */);
   if (noLight2 && T(ctx, 105 /* CDEPTH */) >= 1) {
-    if (w.self.goal.recalling) return ctx.act.rest(9);
+    if (w.self.goal.recalling && !T(ctx, 115 /* ISPOISONED */) && !T(ctx, 116 /* ISCUT */)) return ctx.act.rest(9);
     const wear = borgWearStuff(ctx, deps);
     if (wear) return wear;
     const light = borgMaintainLight(ctx, deps);
@@ -17229,7 +17233,7 @@ function borgThinkDungeon(ctx, session) {
     const cmd = flow.toKillDirect(ctx, false);
     if (cmd) return cmd;
   }
-  if (g.recalling && borgDanger(ctx, self.c.y, self.c.x, 1, true, false) <= 0) {
+  if (g.recalling && !T(ctx, 115 /* ISPOISONED */) && !T(ctx, 116 /* ISCUT */) && borgDanger(ctx, self.c.y, self.c.x, 1, true, false) <= 0) {
     return ctx.act.rest(9);
   }
   if (T(ctx, 105 /* CDEPTH */) === 0 && w.clock - st2.borgBegan > 800 || w.clock - st2.borgBegan > 28e3)

@@ -298,6 +298,26 @@ describe("recall means and waiting", () => {
     expect(s.think()).toEqual({ code: "rest", args: { count: 500 } });
   });
 
+  it.each([BI.ISPOISONED, BI.ISCUT])("avoids Recall rests with trait %i", (affliction) => {
+    const lit = scenario({ withLantern: true });
+    const dark = scenario({ modelLightRadius: 0 });
+    for (const s of [lit, dark]) {
+      s.world.self.goal.recalling = 10000;
+      s.world.self.trait[affliction] = 1;
+    }
+    expect(lit.caution()?.code).not.toBe("rest");
+    expect(borgThinkDungeonLight(dark.ctx, dark.session)?.code).not.toBe("rest");
+  });
+
+  it("cures poison while fleeing with Recall pending", () => {
+    const s = scenario({ withLantern: true, player: { hp: 360 }, inventory: [
+      item({ tval: TV.POTION, sval: SVAL.potion.cure_poison! }),
+    ] });
+    Object.assign(s.world.self.goal, { fleeing: true, recalling: 10000 });
+    s.world.self.trait[BI.ISPOISONED] = 1;
+    expect(s.caution()).toEqual({ code: "quaff", args: { handle: 1 } });
+  });
+
   it("rests nine turns without light while recalling", () => {
     const s = scenario({ modelLightRadius: 0 });
     s.world.self.goal.recalling = 10000;
@@ -314,6 +334,10 @@ describe("recall means and waiting", () => {
     }
     s.world.map.at(10, 10).feat = FEAT.FLOOR;
     expect(s.think()).toEqual({ code: "rest", args: { count: 9 } });
+    const player = s.ctx.view.player();
+    s.ctx.view.player = () => ({ ...player, status: { ...player.status, poisoned: 5 } });
+    s.world.self.trait[BI.ISPOISONED] = 1;
+    expect(s.think()).not.toEqual({ code: "rest", args: { count: 9 } });
   });
 
   it("prepares for recall just before leaving town", () => {
