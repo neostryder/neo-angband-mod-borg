@@ -133,6 +133,43 @@ describe("Remove Curse item selection", () => {
   });
 });
 
+describe("ammunition branding", () => {
+  const deps = { activateItem: (name: string) => name === "act_firebrand" ? 5 : null };
+
+  it("brands the last most accurate eligible quiver stack with FIREBRAND", () => {
+    const ammo = item({ handle: 20, tval: TV.BOLT, number: 20, toH: 4 });
+    const ctx = makeCtx({}, {
+      inventory: [{ ...ammo, handle: 19, toH: 20 }],
+      quiver: [ammo, { ...ammo, handle: 21, toH: 1, toD: 10 },
+        { ...ammo, handle: 22 }, { ...ammo, handle: 23, toH: 9, number: 19 },
+        { ...ammo, handle: 24, toH: 9, ego: true }, { ...ammo, handle: 25, toH: 9, artifact: true },
+        { ...ammo, handle: 26, toH: 9, aware: false }, { ...ammo, handle: 27, toH: 9, tval: TV.ARROW }],
+    }, { NEED_BRAND_WEAPON: 1, ABRAND: 1, AMMO_TVAL: TV.BOLT });
+    expect(borgEnchanting(ctx, deps)).toEqual({ code: "activate", args: { handle: 5, tgtitem: { handle: 22 } } });
+    expect(ctx.world.itemChoice).toBe(22);
+  });
+
+  it("casts Brand Ammunition on arrows even when FIREBRAND is charged", () => {
+    const scenario = { player: { cls: "Ranger", level: 40, sp: 30 } };
+    const sidx = borgGetSpellNumber(makeCtx(scenario), Spell.BRAND_AMMUNITION);
+    const book = item({ handle: 6, tval: TV.NATURE_BOOK, sval: 1 });
+    const ammo = item({ handle: 20, tval: TV.ARROW, number: 20 });
+    const ctx = makeCtx(scenario, {
+      inventory: [book, ammo],
+      quiver: [ammo],
+      spellbooks: [{ ...mageBook({ sidx, fail: 1 }), tval: TV.NATURE_BOOK }],
+    }, { NEED_BRAND_WEAPON: 1, ABRAND: 1, AMMO_TVAL: TV.ARROW, LIGHT: 1, CLEVEL: 40, CURSP: 30, MAXSP: 30 });
+    expect(borgEnchanting(ctx, deps)).toEqual({ code: "cast", args: { spell: sidx, tgtitem: { handle: 20 } } });
+  });
+
+  it("leaves arrows alone when FIREBRAND is the only branding source", () => {
+    const ctx = makeCtx({}, {
+      quiver: [item({ handle: 20, tval: TV.ARROW, number: 20 })],
+    }, { NEED_BRAND_WEAPON: 1, ABRAND: 1, AMMO_TVAL: TV.ARROW });
+    expect(borgEnchanting(ctx, deps)).toBeNull();
+  });
+});
+
 /** A Mage spellbook (book 0) holding Magic Missile at sidx 0. */
 function mageBook(overrides: Partial<SpellView> = {}): SpellbookView {
   const mm: SpellView = {

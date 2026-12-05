@@ -10925,10 +10925,19 @@ function pickLeastEnchantedWeapon(ctx, d, playerHas2, bonus) {
   }
   return best;
 }
-function borgBrandWeapon(ctx, _d) {
+function borgBrandWeapon(ctx, d, playerHas2) {
   if (!trait3(ctx, 243 /* NEED_BRAND_WEAPON */)) return null;
   if (!trait3(ctx, 239 /* ABRAND */)) return null;
-  return null;
+  const ammoTval = trait3(ctx, 152 /* AMMO_TVAL */);
+  let best = null;
+  for (const item of ctx.view.quiver?.() ?? []) {
+    if (item.number < 20 || item.tval !== ammoTval || !isIdent(item, d)) continue;
+    if (item.ego || item.artifact || best && best.toH > item.toH) continue;
+    best = item;
+  }
+  if (!best) return null;
+  const activate = ammoTval === TV.BOLT ? borgActivateItem(ctx, "act_firebrand", d) : null;
+  return withItemTarget(ctx, activate ?? borgSpellFail(ctx, 117 /* BRAND_AMMUNITION */, 65, playerHas2), best.handle);
 }
 function isArmourSlot(item) {
   switch (item.tval) {
@@ -10962,7 +10971,7 @@ function borgEnchanting(ctx, d, playerHas2) {
   const decurse = borgDecurseAny(ctx, d, playerHas2);
   if (decurse) return decurse;
   if (trait3(ctx, 105 /* CDEPTH */)) return null;
-  return borgBrandWeapon(ctx, d) || borgEnchantToH(ctx, d, playerHas2) || borgEnchantToD(ctx, d, playerHas2) || borgEnchantToA(ctx, d, playerHas2);
+  return borgBrandWeapon(ctx, d, playerHas2) || borgEnchantToH(ctx, d, playerHas2) || borgEnchantToD(ctx, d, playerHas2) || borgEnchantToA(ctx, d, playerHas2);
 }
 
 // src/item/light.ts
