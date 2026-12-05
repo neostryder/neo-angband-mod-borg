@@ -429,5 +429,7 @@ export function borgBackupSwap(ctx: BorgContext, p: number, d?: WearDeps): Agent
   const avoidance=getDangerGlobals(ctx.world).avoidance;
   const ceiling=getFightState(ctx.world).fightingUnique ? Math.trunc(avoidance*2/3) : Math.trunc(avoidance/2);
   if (!chosen || p<=score || score>ceiling) return null;
-  return ctx.act.wear(chosen.handle);
+  const wear = ctx.act.wear(chosen.handle);
+  // borg_backup_swap (fd411b295) replaces the same ring that the danger check modeled.
+  return chosen.tval === TV.RING ? { ...wear, args: { ...wear.args, slot: LEFT_RING } } : wear;
 }
