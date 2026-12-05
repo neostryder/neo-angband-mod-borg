@@ -397,7 +397,7 @@ export function borgWearStuff(
   return null;
 }
 
-/** borg_backup_swap (4.2.6/current wear.c:534–727), preserving original C82. */
+/** borg_backup_swap (borg-item-wear.c). */
 export function borgBackupSwap(ctx: BorgContext, p: number, d?: WearDeps): AgentCommand | null {
   if (!borgCfg().usesSwaps || trait(ctx,BI.MAXDEPTH)>=90 || trait(ctx,BI.ISHUNGRY) || trait(ctx,BI.ISWEAK)
     || ctx.world.self.timeThisPanel>300) return null;
@@ -422,13 +422,12 @@ export function borgBackupSwap(ctx: BorgContext, p: number, d?: WearDeps): Agent
     if (isCursed(item) && !uncursable?.(item)) return 9999;
     return answer.danger;
   };
-  const ap=armour ? evaluate(armour) : 0, wp=weapon ? evaluate(weapon) : 0;
+  const ap=armour ? evaluate(armour) : Infinity, wp=weapon ? evaluate(weapon) : Infinity;
   if (ap===null || wp===null) return null; // Let unresolved public loadout requests settle; no invented score.
-  // C82 is intentionally retained: the higher danger wins; ties choose weapon.
-  const chosen=ap<=wp ? weapon : armour, score=ap<=wp ? wp : ap;
+  // borg_backup_swap (bc67c099e): take the lower danger, favoring the weapon on a tie.
+  const chosen=wp<=ap ? weapon : armour, score=wp<=ap ? wp : ap;
   const avoidance=getDangerGlobals(ctx.world).avoidance;
   const ceiling=getFightState(ctx.world).fightingUnique ? Math.trunc(avoidance*2/3) : Math.trunc(avoidance/2);
-  // Native can select an absent sentinel on a zero tie. No public command expresses an invalid handle.
   if (!chosen || p<=score || score>ceiling) return null;
   return ctx.act.wear(chosen.handle);
 }

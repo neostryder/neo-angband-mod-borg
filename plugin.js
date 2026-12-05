@@ -5338,9 +5338,9 @@ function borgBackupSwap(ctx, p, d) {
     if (isCursed(item) && !uncursable?.(item)) return 9999;
     return answer.danger;
   };
-  const ap = armour ? evaluate(armour) : 0, wp = weapon ? evaluate(weapon) : 0;
+  const ap = armour ? evaluate(armour) : Infinity, wp = weapon ? evaluate(weapon) : Infinity;
   if (ap === null || wp === null) return null;
-  const chosen = ap <= wp ? weapon : armour, score = ap <= wp ? wp : ap;
+  const chosen = wp <= ap ? weapon : armour, score = wp <= ap ? wp : ap;
   const avoidance4 = getDangerGlobals(ctx.world).avoidance;
   const ceiling = getFightState(ctx.world).fightingUnique ? Math.trunc(avoidance4 * 2 / 3) : Math.trunc(avoidance4 / 2);
   if (!chosen || p <= score || score > ceiling) return null;

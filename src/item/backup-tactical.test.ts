@@ -65,10 +65,11 @@ it("copies selected capabilities into an isolated scratch world without live mut
   inheritWeaponSwap(scratch.world,s.ctx.world); borgNotice(scratch,{noticeSwap:false});
   expect(scratch.world.self.trait[BI.SFRACT]).toBe(1); expect(getDerived(s.ctx.world)).toBe(state); expect(s.ctx.world.self.trait).toEqual(before);
 });
-it("emits the ordinary weapon command for the original C82 higher-danger winner", () => {
+it("chooses the armour when its danger is lower", () => {
   const s=scene(); expect(getDerived(s.ctx.world).weaponSwap.handle).toBe(2); expect(getDerived(s.ctx.world).armourSwap.handle).toBe(3);
-  expect(run(s.ctx)).toEqual({code:"wield",args:{handle:2}}); // armour10 vs weapon40; preserve original C comparator.
+  expect(run(s.ctx)).toEqual({code:"wield",args:{handle:3}});
 });
+it("chooses the weapon when its danger is lower", () => { const s=scene(); expect(run(s.ctx,50,{randarts:false,backupEval:item=>safe(item.handle===2 ? 10 : 60)})).toEqual({code:"wield",args:{handle:2}}); });
 it("keeps equal-danger ties on the weapon", () => { const s=scene(); expect(run(s.ctx,50,{randarts:false,backupEval:()=>safe(30)})).toEqual({code:"wield",args:{handle:2}}); });
 it("can wear the sole armour candidate when it clears the native ceiling", () => { const s=scene({weapon:false}); expect(run(s.ctx)).toEqual({code:"wield",args:{handle:3}}); });
 it("can wear the sole weapon candidate without an armour snapshot", () => {
@@ -76,12 +77,12 @@ it("can wear the sole weapon candidate without an armour snapshot", () => {
 });
 it.each([BI.ISHUNGRY,BI.ISWEAK])("refuses the maneuver under condition %i", bi => { const s=scene(); s.ctx.world.self.trait[bi]=1; expect(run(s.ctx)).toBeNull(); });
 it("refuses panel count301", () => { const s=scene(); s.ctx.world.self.timeThisPanel=301; expect(run(s.ctx)).toBeNull(); });
-it("refuses a candidate that does not improve current danger", () => { const s=scene(); expect(run(s.ctx,40)).toBeNull(); });
+it("refuses a candidate that does not improve current danger", () => { const s=scene(); expect(run(s.ctx,10)).toBeNull(); });
 it("refuses the native chosen danger above half avoidance", () => { const s=scene(); expect(run(s.ctx,90,{randarts:false,backupEval:()=>safe(51)})).toBeNull(); });
 it("refuses absent loadout evaluation instead of inventing a score", () => { const s=scene(); expect(run(s.ctx,50,{randarts:false})).toBeNull(); });
 it("refuses an unresolved evaluation", () => { const s=scene(); expect(run(s.ctx,50,{randarts:false,backupEval:()=>null})).toBeNull(); });
 it("refuses when there are no selected backups", () => { const s=scene({weapon:false,armour:false}); expect(run(s.ctx)).toBeNull(); });
-it("does not silently repair the absent weapon winner for zero-danger armour tie", () => { const s=scene({weapon:false}); expect(run(s.ctx,50,{randarts:false,backupEval:()=>safe(0)})).toBeNull(); });
+it("wears the sole armour candidate at zero danger", () => { const s=scene({weapon:false}); expect(run(s.ctx,50,{randarts:false,backupEval:()=>safe(0)})).toEqual({code:"wield",args:{handle:3}}); });
 it("does not fold unavailable backups when swaps are off", () => { const s=scene({usesSwaps:false}); expect(s.ctx.world.self.trait[BI.SRNTHR]).toBe(0); expect(run(s.ctx)).toBeNull(); });
 
 // Explicit model-danger/critical-trait policy boundaries; actual command tests are separate.

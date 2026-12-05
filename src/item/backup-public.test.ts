@@ -68,11 +68,11 @@ function fixture() {
   function fill() {while(gear.pack.length<z.packSize)add({kind:"Chain Mail~",toA:gear.pack.length});expect(Core.packSlotsUsed(gear,z)).toBe(z.packSize);}
   return {game,state,gear,reg,z,add,dispatch,simulation,context,fill,main};
 }
-it("emits a real positive gear handle and the ordinary command wears exactly that known weapon",()=>{
+it("wears the safer known weapon by its real gear handle",()=>{
   const f=fixture(),weapon=f.add({artifact:"of Éowyn"}),armour=f.add({artifact:"'Dal-i-thalion'"});const ctx=f.context();
   expect(getDerived(ctx.world).weaponSwap.handle).toBe(weapon);expect(getDerived(ctx.world).armourSwap.handle).toBe(armour);
   expect(ctx.view.inventory().find(i=>i.handle===weapon)?.artifactName).toBe("of Éowyn");expect(weapon).toBeGreaterThan(0);
-  const cmd=borgBackupSwap(ctx,50,{randarts:false,backupEval:item=>safe(item.handle===armour?10:40)});
+  const cmd=borgBackupSwap(ctx,50,{randarts:false,backupEval:item=>safe(item.handle===weapon?10:40)});
   expect(cmd).toEqual({code:"wield",args:{handle:weapon}});const turn=f.state.turn;
   expect(f.game.registry.get("wield")!(f.state,cmd!)).toBe(f.z.moveEnergy);
   expect(f.state.actor.player.equipment[0]).toBe(weapon);expect(f.gear.store.get(weapon)?.number).toBe(1);
