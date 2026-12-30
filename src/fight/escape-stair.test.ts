@@ -6,7 +6,7 @@ import { borgNotice } from "../trait/trait.js";
 import { perceive, makePerceiveMemo } from "../perceive.js";
 import { makeBorgRng } from "../rng.js";
 import { FEAT } from "../core-api.js";
-import { getDangerGlobals } from "../danger/index.js";
+import { getDangerGlobals, getFearCaches } from "../danger/index.js";
 import { getFightState } from "./state.js";
 import * as magic from "../item/magic.js";
 import { BI } from "../trait/trait-index.js";
@@ -82,6 +82,31 @@ describe("escape returns the queued C stair action", () => {
   });
 });
 
+
+describe("Borg escape targeting", () => {
+  it.each([true, false])("sets a Dimension Door target only as a fallback (early teleport: %s)", (teleport) => {
+    const { ctx, act } = scene(branches[0], false, 100);
+    getFearCaches(ctx.world).region2d[0]![0] = 50;
+    vi.spyOn(magic, "borgSpellOkayFail").mockImplementation((_ctx, spell, fail) =>
+      spell === magic.Spell.DIMENSION_DOOR && fail >= 24,
+    );
+    vi.spyOn(magic, "borgSpellFail").mockImplementation((_ctx, spell, fail) =>
+      teleport && spell === magic.Spell.TELEPORT_SELF && fail === 5
+        ? { code: "cast", args: { spell: 7 } }
+        : null,
+    );
+    vi.spyOn(magic, "borgSpell").mockImplementation((_ctx, spell) =>
+      spell === magic.Spell.DIMENSION_DOOR ? { code: "cast", args: { spell: 8 } } : null,
+    );
+    try {
+      expect(borgEscape(ctx, 200)).toEqual({ code: "cast", args: { spell: teleport ? 7 : 8 } });
+      expect(act.targets).toHaveLength(teleport ? 0 : 1);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+});
 
 describe("borg_shoot_scoot_safe vault guard", () => {
   it.each([false, true])("keeps shoot-and-scoot inside remembered vaults: %s", (vault) => {

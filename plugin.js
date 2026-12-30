@@ -13700,8 +13700,11 @@ function dist3(y1, x1, y2, x2) {
 function doubleDistance(y1, x1, y2, x2) {
   return Math.max(iabs(y1 * 2 - y2 * 2), iabs(x1 * 2 - x2 * 2));
 }
-function firstCmd(...cmds) {
-  for (const c of cmds) if (c) return c;
+function firstCmd(...choices) {
+  for (const makeCommand of choices) {
+    const command = makeCommand();
+    if (command) return command;
+  }
   return null;
 }
 function rf2(ctx, i, name) {
@@ -13933,10 +13936,10 @@ function borgEscapeStair(ctx) {
 function borgTeleportOffLevel(ctx) {
   if (ctx.world.self.goal.recalling || ctx.world.self.goal.descending) return null;
   return firstCmd(
-    borgReadScroll(ctx, SVAL.scroll.teleport_level),
-    borgActivateItem(ctx, "act_tele_level"),
-    borgActivateItem(ctx, "act_deep_descent"),
-    borgReadScroll(ctx, SVAL.scroll.deep_descent)
+    () => borgReadScroll(ctx, SVAL.scroll.teleport_level),
+    () => borgActivateItem(ctx, "act_tele_level"),
+    () => borgActivateItem(ctx, "act_deep_descent"),
+    () => borgReadScroll(ctx, SVAL.scroll.deep_descent)
   );
 }
 function primarilyCaster(ctx) {
@@ -14010,28 +14013,28 @@ function borgEscape(ctx, bQ) {
   const risky = fs.playsRisky ? 3 : 0;
   if (trait3(ctx, 118 /* ISHEAVYSTUN */) || bQ > idiv(av3 * (45 + risky), 10) || bQ > idiv(av3 * (40 + risky), 10) && uniq >= 10 && cdepth === 100 && curhp < 600 || bQ > idiv(av3 * (30 + risky), 10) && uniq >= 10 && cdepth === 99 && curhp < 600 || bQ > idiv(av3 * (25 + risky), 10) && uniq >= 1 && uniq <= 8 && cdepth >= 95 && curhp < 550 || bQ > idiv(av3 * (17 + risky), 10) && uniq >= 1 && uniq <= 8 && cdepth < 95 || bQ > idiv(av3 * (15 + risky), 10) && !uniq) {
     const taf = 15;
-    let cmd = firstCmd(borgEscapeStair(ctx));
+    let cmd = borgEscapeStair(ctx);
     if (!cmd && borgAllowTeleport(ctx)) {
       cmd = firstCmd(
-        borgDimensionDoor(ctx, taf - 10),
-        borgSpellFail(ctx, 14 /* TELEPORT_SELF */, taf - 10),
-        borgSpellFail(ctx, 69 /* PORTAL */, taf - 10),
-        borgShadowShift(ctx, taf - 10),
-        borgReadScroll(ctx, SVAL.scroll.teleport),
-        borgUseStaffFail(ctx, SVAL.staff.teleportation),
-        borgActivateItem(ctx, "act_tele_long"),
-        borgTeleportOffLevel(ctx),
-        borgDimensionDoor(ctx, taf + 9),
-        borgSpellFail(ctx, 14 /* TELEPORT_SELF */, taf + 9),
-        borgSpellFail(ctx, 69 /* PORTAL */, taf + 9),
-        borgShadowShift(ctx, taf + 9),
-        borgUseStaff(ctx, SVAL.staff.teleportation),
-        borgSpellFail(ctx, 21 /* TELEPORT_LEVEL */, taf + 9),
-        borgCautionPhase(ctx, 75, 2) ? firstCmd(
-          borgReadScroll(ctx, SVAL.scroll.phase_door),
-          borgActivateItem(ctx, "act_tele_phase"),
-          borgSpellFail(ctx, 3 /* PHASE_DOOR */, taf),
-          borgSpellFail(ctx, 69 /* PORTAL */, taf)
+        () => borgDimensionDoor(ctx, taf - 10),
+        () => borgSpellFail(ctx, 14 /* TELEPORT_SELF */, taf - 10),
+        () => borgSpellFail(ctx, 69 /* PORTAL */, taf - 10),
+        () => borgShadowShift(ctx, taf - 10),
+        () => borgReadScroll(ctx, SVAL.scroll.teleport),
+        () => borgUseStaffFail(ctx, SVAL.staff.teleportation),
+        () => borgActivateItem(ctx, "act_tele_long"),
+        () => borgTeleportOffLevel(ctx),
+        () => borgDimensionDoor(ctx, taf + 9),
+        () => borgSpellFail(ctx, 14 /* TELEPORT_SELF */, taf + 9),
+        () => borgSpellFail(ctx, 69 /* PORTAL */, taf + 9),
+        () => borgShadowShift(ctx, taf + 9),
+        () => borgUseStaff(ctx, SVAL.staff.teleportation),
+        () => borgSpellFail(ctx, 21 /* TELEPORT_LEVEL */, taf + 9),
+        () => borgCautionPhase(ctx, 75, 2) ? firstCmd(
+          () => borgReadScroll(ctx, SVAL.scroll.phase_door),
+          () => borgActivateItem(ctx, "act_tele_phase"),
+          () => borgSpellFail(ctx, 3 /* PHASE_DOOR */, taf),
+          () => borgSpellFail(ctx, 69 /* PORTAL */, taf)
         ) : null
       );
     }
@@ -14040,14 +14043,14 @@ function borgEscape(ctx, bQ) {
       return cmd;
     }
     if (cdepth && clevel < 10 && curhp < idiv(maxhp * 1, 10) && borgAllowTeleport(ctx)) {
-      const c2 = firstCmd(borgDimensionDoor(ctx, 90), borgSpell(ctx, 14 /* TELEPORT_SELF */), borgSpell(ctx, 69 /* PORTAL */));
+      const c2 = firstCmd(() => borgDimensionDoor(ctx, 90), () => borgSpell(ctx, 14 /* TELEPORT_SELF */), () => borgSpell(ctx, 69 /* PORTAL */));
       if (c2) {
         resetAntisummon(ctx, fs);
         return c2;
       }
     }
     if (cdepth && (curhp < idiv(maxhp * 1, 10) || bQ > idiv(av3 * (45 + risky), 10))) {
-      const c3 = firstCmd(borgActivateItem(ctx, "act_tele_phase"), borgReadScroll(ctx, SVAL.scroll.phase_door));
+      const c3 = firstCmd(() => borgActivateItem(ctx, "act_tele_phase"), () => borgReadScroll(ctx, SVAL.scroll.phase_door));
       if (c3) {
         ctx.world.self.escapes--;
         resetAntisummon(ctx, fs);
@@ -14055,7 +14058,7 @@ function borgEscape(ctx, bQ) {
       }
     }
     if (cdepth && clevel < 10 && curhp < idiv(maxhp * 1, 10)) {
-      const c4 = firstCmd(borgSpellFail(ctx, 3 /* PHASE_DOOR */, 15), borgSpell(ctx, 69 /* PORTAL */));
+      const c4 = firstCmd(() => borgSpellFail(ctx, 3 /* PHASE_DOOR */, 15), () => borgSpell(ctx, 69 /* PORTAL */));
       if (c4) {
         resetAntisummon(ctx, fs);
         return c4;
@@ -14064,21 +14067,21 @@ function borgEscape(ctx, bQ) {
   }
   if (bQ < idiv(av3 * (25 + risky), 10) && uniq >= 1 && uniq <= 3 && cdepth >= 97) return null;
   if (trait3(ctx, 118 /* ISHEAVYSTUN */) || bQ > idiv(av3 * (3 + risky), 10) && trait3(ctx, 25 /* CLASS */) === CLASS_MAGE && trait3(ctx, 30 /* CURSP */) <= 20 && trait3(ctx, 36 /* MAXCLEVEL */) >= 45 || bQ > idiv(av3 * (13 + risky), 10) && uniq >= 1 && uniq <= 8 && cdepth !== 99 || bQ > idiv(av3 * (11 + risky), 10) && !uniq) {
-    let cmd = firstCmd(borgEscapeStair(ctx));
+    let cmd = borgEscapeStair(ctx);
     if (!cmd && borgAllowTeleport(ctx)) {
       cmd = firstCmd(
-        borgDimensionDoor(ctx, allowFail - 10),
-        borgSpellFail(ctx, 14 /* TELEPORT_SELF */, allowFail - 10),
-        borgSpellFail(ctx, 69 /* PORTAL */, allowFail - 10),
-        borgShadowShift(ctx, allowFail - 10),
-        borgUseStaffFail(ctx, SVAL.staff.teleportation),
-        borgActivateItem(ctx, "act_tele_long"),
-        borgReadScroll(ctx, SVAL.scroll.teleport),
-        borgDimensionDoor(ctx, allowFail),
-        borgSpellFail(ctx, 14 /* TELEPORT_SELF */, allowFail),
-        borgSpellFail(ctx, 69 /* PORTAL */, allowFail),
-        borgShadowShift(ctx, allowFail),
-        borgUseStaff(ctx, SVAL.staff.teleportation)
+        () => borgDimensionDoor(ctx, allowFail - 10),
+        () => borgSpellFail(ctx, 14 /* TELEPORT_SELF */, allowFail - 10),
+        () => borgSpellFail(ctx, 69 /* PORTAL */, allowFail - 10),
+        () => borgShadowShift(ctx, allowFail - 10),
+        () => borgUseStaffFail(ctx, SVAL.staff.teleportation),
+        () => borgActivateItem(ctx, "act_tele_long"),
+        () => borgReadScroll(ctx, SVAL.scroll.teleport),
+        () => borgDimensionDoor(ctx, allowFail),
+        () => borgSpellFail(ctx, 14 /* TELEPORT_SELF */, allowFail),
+        () => borgSpellFail(ctx, 69 /* PORTAL */, allowFail),
+        () => borgShadowShift(ctx, allowFail),
+        () => borgUseStaff(ctx, SVAL.staff.teleportation)
       );
     }
     if (cmd) {
@@ -14087,10 +14090,10 @@ function borgEscape(ctx, bQ) {
     }
     if (borgCautionPhase(ctx, 50, 2) && ctx.world.clock - fs.tAntisummon > 50) {
       const c2 = firstCmd(
-        borgSpell(ctx, 3 /* PHASE_DOOR */),
-        borgSpell(ctx, 69 /* PORTAL */),
-        borgReadScroll(ctx, SVAL.scroll.phase_door),
-        borgActivateItem(ctx, "act_tele_phase")
+        () => borgSpell(ctx, 3 /* PHASE_DOOR */),
+        () => borgSpell(ctx, 69 /* PORTAL */),
+        () => borgReadScroll(ctx, SVAL.scroll.phase_door),
+        () => borgActivateItem(ctx, "act_tele_phase")
       );
       if (c2) {
         resetAntisummon(ctx, fs);
@@ -14103,10 +14106,10 @@ function borgEscape(ctx, bQ) {
     if (stair) return stair;
     if (borgCautionPhase(ctx, 25, 2) && ctx.world.clock - fs.tAntisummon > 50) {
       const c = firstCmd(
-        borgSpellFail(ctx, 3 /* PHASE_DOOR */, allowFail),
-        borgSpellFail(ctx, 69 /* PORTAL */, allowFail),
-        borgActivateItem(ctx, "act_tele_phase"),
-        borgReadScroll(ctx, SVAL.scroll.phase_door)
+        () => borgSpellFail(ctx, 3 /* PHASE_DOOR */, allowFail),
+        () => borgSpellFail(ctx, 69 /* PORTAL */, allowFail),
+        () => borgActivateItem(ctx, "act_tele_phase"),
+        () => borgReadScroll(ctx, SVAL.scroll.phase_door)
       );
       if (c) {
         ctx.world.self.escapes--;
@@ -14116,14 +14119,14 @@ function borgEscape(ctx, bQ) {
     }
     if (borgAllowTeleport(ctx)) {
       const c = firstCmd(
-        borgDimensionDoor(ctx, allowFail),
-        borgSpellFail(ctx, 14 /* TELEPORT_SELF */, allowFail),
-        borgSpellFail(ctx, 69 /* PORTAL */, allowFail),
-        borgShadowShift(ctx, allowFail),
-        borgActivateItem(ctx, "act_tele_long"),
-        borgUseStaffFail(ctx, SVAL.staff.teleportation),
-        borgReadScroll(ctx, SVAL.scroll.teleport),
-        borgActivateItem(ctx, "act_tele_phase")
+        () => borgDimensionDoor(ctx, allowFail),
+        () => borgSpellFail(ctx, 14 /* TELEPORT_SELF */, allowFail),
+        () => borgSpellFail(ctx, 69 /* PORTAL */, allowFail),
+        () => borgShadowShift(ctx, allowFail),
+        () => borgActivateItem(ctx, "act_tele_long"),
+        () => borgUseStaffFail(ctx, SVAL.staff.teleportation),
+        () => borgReadScroll(ctx, SVAL.scroll.teleport),
+        () => borgActivateItem(ctx, "act_tele_phase")
       );
       if (c) {
         resetAntisummon(ctx, fs);
@@ -14132,11 +14135,11 @@ function borgEscape(ctx, bQ) {
     }
     if (borgCautionPhase(ctx, 75, 2) && ctx.world.clock - fs.tAntisummon > 50) {
       const c = firstCmd(
-        borgSpellFail(ctx, 3 /* PHASE_DOOR */, allowFail),
-        borgSpellFail(ctx, 69 /* PORTAL */, allowFail),
-        borgShadowShift(ctx, allowFail),
-        borgActivateItem(ctx, "act_tele_phase"),
-        borgReadScroll(ctx, SVAL.scroll.phase_door)
+        () => borgSpellFail(ctx, 3 /* PHASE_DOOR */, allowFail),
+        () => borgSpellFail(ctx, 69 /* PORTAL */, allowFail),
+        () => borgShadowShift(ctx, allowFail),
+        () => borgActivateItem(ctx, "act_tele_phase"),
+        () => borgReadScroll(ctx, SVAL.scroll.phase_door)
       );
       if (c) {
         ctx.world.self.escapes--;
@@ -14159,11 +14162,11 @@ function borgEscape(ctx, bQ) {
     if (stair) return stair;
     if (borgCautionPhase(ctx, 20, 2) && ctx.world.clock - fs.tAntisummon > 50) {
       const c = firstCmd(
-        borgSpellFail(ctx, 3 /* PHASE_DOOR */, allowFail),
-        borgSpellFail(ctx, 69 /* PORTAL */, allowFail),
-        borgActivateItem(ctx, "act_tele_phase"),
-        borgShadowShift(ctx, allowFail),
-        borgReadScroll(ctx, SVAL.scroll.phase_door)
+        () => borgSpellFail(ctx, 3 /* PHASE_DOOR */, allowFail),
+        () => borgSpellFail(ctx, 69 /* PORTAL */, allowFail),
+        () => borgActivateItem(ctx, "act_tele_phase"),
+        () => borgShadowShift(ctx, allowFail),
+        () => borgReadScroll(ctx, SVAL.scroll.phase_door)
       );
       if (c) {
         ctx.world.self.escapes--;
@@ -14173,13 +14176,13 @@ function borgEscape(ctx, bQ) {
     }
     if (borgAllowTeleport(ctx)) {
       const c = firstCmd(
-        borgDimensionDoor(ctx, allowFail),
-        borgSpellFail(ctx, 14 /* TELEPORT_SELF */, allowFail),
-        borgSpellFail(ctx, 69 /* PORTAL */, allowFail),
-        borgActivateItem(ctx, "act_tele_long"),
-        borgShadowShift(ctx, allowFail),
-        borgReadScroll(ctx, SVAL.scroll.teleport),
-        borgUseStaffFail(ctx, SVAL.staff.teleportation)
+        () => borgDimensionDoor(ctx, allowFail),
+        () => borgSpellFail(ctx, 14 /* TELEPORT_SELF */, allowFail),
+        () => borgSpellFail(ctx, 69 /* PORTAL */, allowFail),
+        () => borgActivateItem(ctx, "act_tele_long"),
+        () => borgShadowShift(ctx, allowFail),
+        () => borgReadScroll(ctx, SVAL.scroll.teleport),
+        () => borgUseStaffFail(ctx, SVAL.staff.teleportation)
       );
       if (c) {
         resetAntisummon(ctx, fs);
@@ -14192,10 +14195,10 @@ function borgEscape(ctx, bQ) {
       ctx.world.self.goal.leaving = true;
     if ((trait3(ctx, 25 /* CLASS */) === CLASS_MAGE || trait3(ctx, 25 /* CLASS */) === CLASS_NECROMANCER) && clevel <= 35 && borgCautionPhase(ctx, 65, 2) && ctx.world.clock - fs.tAntisummon > 50) {
       const c = firstCmd(
-        borgSpellFail(ctx, 3 /* PHASE_DOOR */, allowFail),
-        borgActivateItem(ctx, "act_tele_phase"),
-        borgActivateItem(ctx, "act_tele_long"),
-        borgReadScroll(ctx, SVAL.scroll.phase_door)
+        () => borgSpellFail(ctx, 3 /* PHASE_DOOR */, allowFail),
+        () => borgActivateItem(ctx, "act_tele_phase"),
+        () => borgActivateItem(ctx, "act_tele_long"),
+        () => borgReadScroll(ctx, SVAL.scroll.phase_door)
       );
       if (c) {
         ctx.world.self.escapes--;
@@ -14209,11 +14212,11 @@ function borgEscape(ctx, bQ) {
     if (stair) return stair;
     if (borgCautionPhase(ctx, 20, 2)) {
       const c = firstCmd(
-        borgSpellFail(ctx, 3 /* PHASE_DOOR */, allowFail),
-        borgSpellFail(ctx, 69 /* PORTAL */, allowFail),
-        borgActivateItem(ctx, "act_tele_phase"),
-        borgShadowShift(ctx, allowFail),
-        borgReadScroll(ctx, SVAL.scroll.phase_door)
+        () => borgSpellFail(ctx, 3 /* PHASE_DOOR */, allowFail),
+        () => borgSpellFail(ctx, 69 /* PORTAL */, allowFail),
+        () => borgActivateItem(ctx, "act_tele_phase"),
+        () => borgShadowShift(ctx, allowFail),
+        () => borgReadScroll(ctx, SVAL.scroll.phase_door)
       );
       if (c) {
         resetAntisummon(ctx, fs);
@@ -14222,13 +14225,13 @@ function borgEscape(ctx, bQ) {
     }
     if (borgAllowTeleport(ctx)) {
       const c = firstCmd(
-        borgDimensionDoor(ctx, allowFail),
-        borgSpellFail(ctx, 14 /* TELEPORT_SELF */, allowFail),
-        borgSpellFail(ctx, 69 /* PORTAL */, allowFail),
-        borgShadowShift(ctx, allowFail),
-        borgActivateItem(ctx, "act_tele_long"),
-        borgReadScroll(ctx, SVAL.scroll.teleport),
-        borgUseStaffFail(ctx, SVAL.staff.teleportation)
+        () => borgDimensionDoor(ctx, allowFail),
+        () => borgSpellFail(ctx, 14 /* TELEPORT_SELF */, allowFail),
+        () => borgSpellFail(ctx, 69 /* PORTAL */, allowFail),
+        () => borgShadowShift(ctx, allowFail),
+        () => borgActivateItem(ctx, "act_tele_long"),
+        () => borgReadScroll(ctx, SVAL.scroll.teleport),
+        () => borgUseStaffFail(ctx, SVAL.staff.teleportation)
       );
       if (c) {
         resetAntisummon(ctx, fs);
@@ -14239,10 +14242,10 @@ function borgEscape(ctx, bQ) {
     if (!ctx.world.self.goal.leaving && !uniq) ctx.world.self.goal.leaving = true;
     if ((trait3(ctx, 25 /* CLASS */) === CLASS_MAGE || trait3(ctx, 25 /* CLASS */) === CLASS_NECROMANCER) && clevel <= 8 && borgCautionPhase(ctx, 65, 2)) {
       const c = firstCmd(
-        borgSpellFail(ctx, 3 /* PHASE_DOOR */, allowFail),
-        borgActivateItem(ctx, "act_tele_phase"),
-        borgReadScroll(ctx, SVAL.scroll.phase_door),
-        borgActivateItem(ctx, "act_tele_long")
+        () => borgSpellFail(ctx, 3 /* PHASE_DOOR */, allowFail),
+        () => borgActivateItem(ctx, "act_tele_phase"),
+        () => borgReadScroll(ctx, SVAL.scroll.phase_door),
+        () => borgActivateItem(ctx, "act_tele_long")
       );
       if (c) {
         ctx.world.self.escapes--;
@@ -14256,10 +14259,10 @@ function borgEscape(ctx, bQ) {
     if (stair) return stair;
     if (borgCautionPhase(ctx, 20, 2) && ctx.world.clock - fs.tAntisummon > 50) {
       const c = firstCmd(
-        borgSpellFail(ctx, 3 /* PHASE_DOOR */, allowFail),
-        borgSpellFail(ctx, 69 /* PORTAL */, allowFail),
-        borgActivateItem(ctx, "act_tele_phase"),
-        borgReadScroll(ctx, SVAL.scroll.phase_door)
+        () => borgSpellFail(ctx, 3 /* PHASE_DOOR */, allowFail),
+        () => borgSpellFail(ctx, 69 /* PORTAL */, allowFail),
+        () => borgActivateItem(ctx, "act_tele_phase"),
+        () => borgReadScroll(ctx, SVAL.scroll.phase_door)
       );
       if (c) {
         resetAntisummon(ctx, fs);
@@ -14268,12 +14271,12 @@ function borgEscape(ctx, bQ) {
     }
     if (borgAllowTeleport(ctx)) {
       const c = firstCmd(
-        borgDimensionDoor(ctx, allowFail),
-        borgSpellFail(ctx, 14 /* TELEPORT_SELF */, allowFail),
-        borgSpellFail(ctx, 69 /* PORTAL */, allowFail),
-        borgActivateItem(ctx, "act_tele_long"),
-        borgReadScroll(ctx, SVAL.scroll.teleport),
-        borgUseStaffFail(ctx, SVAL.staff.teleportation)
+        () => borgDimensionDoor(ctx, allowFail),
+        () => borgSpellFail(ctx, 14 /* TELEPORT_SELF */, allowFail),
+        () => borgSpellFail(ctx, 69 /* PORTAL */, allowFail),
+        () => borgActivateItem(ctx, "act_tele_long"),
+        () => borgReadScroll(ctx, SVAL.scroll.teleport),
+        () => borgUseStaffFail(ctx, SVAL.staff.teleportation)
       );
       if (c) {
         resetAntisummon(ctx, fs);
@@ -14282,7 +14285,7 @@ function borgEscape(ctx, bQ) {
     }
   }
   if ((borgSpellOkayFail(ctx, 3 /* PHASE_DOOR */, allowFail) || borgSpellOkayFail(ctx, 69 /* PORTAL */, allowFail)) && borgShootScootSafe(ctx, 20, 2)) {
-    const c = firstCmd(borgSpellFail(ctx, 3 /* PHASE_DOOR */, allowFail), borgSpellFail(ctx, 69 /* PORTAL */, allowFail));
+    const c = firstCmd(() => borgSpellFail(ctx, 3 /* PHASE_DOOR */, allowFail), () => borgSpellFail(ctx, 69 /* PORTAL */, allowFail));
     if (c) {
       ctx.world.self.escapes--;
       resetAntisummon(ctx, fs);
@@ -14294,10 +14297,10 @@ function borgEscape(ctx, bQ) {
     if (stair) return stair;
     if (borgCautionPhase(ctx, 20, 2) && ctx.world.clock - fs.tAntisummon > 50) {
       const c = firstCmd(
-        borgSpellFail(ctx, 3 /* PHASE_DOOR */, allowFail),
-        borgSpellFail(ctx, 69 /* PORTAL */, allowFail),
-        borgActivateItem(ctx, "act_tele_phase"),
-        borgReadScroll(ctx, SVAL.scroll.phase_door)
+        () => borgSpellFail(ctx, 3 /* PHASE_DOOR */, allowFail),
+        () => borgSpellFail(ctx, 69 /* PORTAL */, allowFail),
+        () => borgActivateItem(ctx, "act_tele_phase"),
+        () => borgReadScroll(ctx, SVAL.scroll.phase_door)
       );
       if (c) {
         ctx.world.self.timesTwitch = 0;
@@ -14307,13 +14310,13 @@ function borgEscape(ctx, bQ) {
     }
     if (borgAllowTeleport(ctx)) {
       const c = firstCmd(
-        borgDimensionDoor(ctx, allowFail),
-        borgSpellFail(ctx, 14 /* TELEPORT_SELF */, allowFail),
-        borgSpellFail(ctx, 69 /* PORTAL */, allowFail),
-        borgActivateItem(ctx, "act_tele_long"),
-        borgReadScroll(ctx, SVAL.scroll.teleport),
-        borgUseStaffFail(ctx, SVAL.staff.teleportation),
-        borgTeleportOffLevel(ctx)
+        () => borgDimensionDoor(ctx, allowFail),
+        () => borgSpellFail(ctx, 14 /* TELEPORT_SELF */, allowFail),
+        () => borgSpellFail(ctx, 69 /* PORTAL */, allowFail),
+        () => borgActivateItem(ctx, "act_tele_long"),
+        () => borgReadScroll(ctx, SVAL.scroll.teleport),
+        () => borgUseStaffFail(ctx, SVAL.staff.teleportation),
+        () => borgTeleportOffLevel(ctx)
       );
       if (c) {
         ctx.world.self.timesTwitch = 0;
