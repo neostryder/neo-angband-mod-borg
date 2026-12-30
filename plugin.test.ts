@@ -64,7 +64,7 @@ afterEach(async () => {
 
 describe("the built plugin.js", () => {
   it("is an API 2 mod with a controller, a start and a stop, and no hooks", () => {
-    expect(built.api).toBe(">=2.6.0 <3.0.0");
+    expect(built.api).toBe(">=2.9.0 <3.0.0");
     expect(built.hooks).toBeUndefined();
     expect(typeof built.start).toBe("function");
     expect(typeof built.stop).toBe("function");
@@ -102,8 +102,9 @@ describe("the built plugin.js", () => {
     expect(game.submitted).toEqual([]);
   });
 
-  it("starts the normal birth path once when the Borg owns a death", async () => {
+  it.each(["manual", "repeat", "random", "constrained"])("starts %s birth once when the Borg owns a death", async (mode) => {
     const game = await begin();
+    await game.mod.store.prefs.set({ birth: { mode } });
     const create = vi.fn(async () => ({ ok: true as const, value: null }));
     Object.assign(game.mod, { manage: { saves: { create } } });
     game.mod.view.input = async () => ({ ok: true, value: game.input({
@@ -111,29 +112,30 @@ describe("the built plugin.js", () => {
     }) });
     const end = game.listeners.get("run-end") as unknown as (event: Api2RunEndEvent) => Promise<void>;
     expect(built.onDeath).toBe("end");
-    const report = (outcome: string) => ({ report: { outcome }, key: null }) as Api2RunEndEvent;
+    const birth = { race: "Human", cls: "Warrior", name: "Test Name", stats: [15, 11, 11, 17, 12] };
+    const report = (outcome: string) => ({ report: { outcome, birth }, key: null }) as unknown as Api2RunEndEvent;
     await end(report("retired"));
     expect(create).not.toHaveBeenCalled();
     await Promise.all([end(report("death")), end(report("death"))]);
-    expect(create).toHaveBeenCalledExactlyOnceWith({ resumeAutoplayer: true });
+    expect(create).toHaveBeenCalledExactlyOnceWith(mode === "manual" ? undefined
+      : mode === "repeat" ? { like: birth, resumeAutoplayer: true } : { resumeAutoplayer: true });
   });
 
-  it("leaves birth interactive until the Borg is armed", async () => {
+  it("leaves birth interactive by default and keeps an unarmed Borg out of it", async () => {
     expect(built.birth?.(fakeGame().mod)).toBeUndefined();
     const presenter = built.birth?.(fakeGame({ armed: true }).mod);
-    const ok = () => ({ ok: true as const });
-    const session = {
-      catalogue: () => ({ races: [{ name: "Human" }], classes: [{ name: "Warrior" }], namePinned: false }),
-      draft: () => ({ name: "Test Name" }),
-      chooseRace: vi.fn(ok), chooseClass: vi.fn(ok), usePointBuy: vi.fn(ok),
-      randomName: vi.fn(ok), accept: vi.fn(ok),
-    };
-    expect(presenter?.show(session as unknown as Api2BirthSession)).toBe(true);
-    expect(session.chooseRace).toHaveBeenCalledExactlyOnceWith("Human");
-    expect(session.chooseClass).toHaveBeenCalledExactlyOnceWith("Warrior");
-    expect(session.usePointBuy).toHaveBeenCalledOnce();
-    expect(session.randomName).toHaveBeenCalledOnce();
-    expect(session.accept).toHaveBeenCalledOnce();
+    expect(await presenter?.show({} as Api2BirthSession)).toBe(false);
+  });
+
+  it("reads saved preferences before rolling the next character", async () => {
+    const game = fakeGame({ armed: true });
+    await game.mod.store.prefs.set({ birth: { mode: "repeat" } });
+    const presenter = built.birth?.(game.mod);
+    const usePrevious = vi.fn(() => ({ ok: true as const }));
+    const accept = vi.fn(() => ({ ok: true as const }));
+    expect(await presenter?.show({ usePrevious, accept } as unknown as Api2BirthSession)).toBe(true);
+    expect(usePrevious).toHaveBeenCalledOnce();
+    expect(accept).toHaveBeenCalledOnce();
   });
 
   it("decides a real move through the bundle, with the engine passed in", async () => {

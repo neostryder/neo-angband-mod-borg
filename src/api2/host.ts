@@ -43,6 +43,11 @@ const unit = (): void => undefined;
 
 const NO_FACTS: WorldFacts = { shopnum: null, kinds: new Map() };
 
+export function birthOptionNames(mod: ModApi2): string[] {
+  const OptionState = mod.engine?.core?.OptionState;
+  return OptionState ? Object.keys(new OptionState().snapshot().birth) : [];
+}
+
 export function createBridge(mod: ModApi2): Bridge {
   const truth: BorgTruth | null = borgTruth(mod);
   const races = new RaceBook();

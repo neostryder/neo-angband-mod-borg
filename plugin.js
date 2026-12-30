@@ -1,6 +1,1192 @@
 // borg - generated from plugin.ts by neo-angband-mod-build
 // (@rpgm-tools/neo-angband-mod-sdk). Edit the TypeScript source, not this file.
 
+// src/rng.ts
+var Rng = class {
+  value;
+  constructor(seed) {
+    this.value = seed >>> 0;
+  }
+  reseed(seed) {
+    this.value = seed >>> 0;
+  }
+  randint0(m) {
+    if (m > 268435456) throw new RangeError(`Rand_div: m must be <= 0x10000000, got ${m}`);
+    if (m <= 1) return 0;
+    const n = Math.trunc(268435456 / m);
+    for (; ; ) {
+      this.value = Math.imul(this.value, 1103515245) + 12345 >>> 0;
+      const r = Math.trunc((this.value >>> 4 & 268435455) / n);
+      if (r < m) return r;
+    }
+  }
+  randint1(m) {
+    return this.randint0(m) + 1;
+  }
+  randSpread(a, d) {
+    return a + this.randint0(1 + d + d) - d;
+  }
+};
+var BORG_LOCAL_SEED = 12648430;
+function makeBorgRng(seed = BORG_LOCAL_SEED) {
+  return new Rng(seed >>> 0);
+}
+
+// birth-mode.ts
+var BIRTH_MODES = ["manual", "repeat", "random", "constrained"];
+var DEFAULT_BIRTH = { mode: "manual", races: [], classes: [], stats: {}, options: {} };
+function record(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value) ? value : {};
+}
+function names(value) {
+  return Array.isArray(value) ? value.filter((entry) => typeof entry === "string") : [];
+}
+function isMinimum(value) {
+  return typeof value === "number" && Number.isInteger(value) && value >= 10 && value <= 18;
+}
+async function readBirthPreferences(slot) {
+  const saved = await slot.get();
+  if (!saved.ok) return DEFAULT_BIRTH;
+  const birth = record(record(saved.value)["birth"]);
+  const mode = BIRTH_MODES.find((entry) => entry === birth["mode"]);
+  if (!mode) return DEFAULT_BIRTH;
+  return {
+    mode,
+    races: names(birth["races"]),
+    classes: names(birth["classes"]),
+    stats: Object.fromEntries(Object.entries(record(birth["stats"])).filter((entry) => isMinimum(entry[1]))),
+    options: Object.fromEntries(Object.entries(record(birth["options"])).filter((entry) => typeof entry[1] === "boolean"))
+  };
+}
+async function writeBirthPreferences(slot, prefs) {
+  const saved = await slot.get();
+  if (!saved.ok) return false;
+  const result = await slot.set({ ...record(saved.value), birth: {
+    mode: prefs.mode,
+    races: [...prefs.races],
+    classes: [...prefs.classes],
+    stats: { ...prefs.stats },
+    options: { ...prefs.options }
+  } });
+  return result.ok;
+}
+function applyMinimums(session, stats, minimums) {
+  if (!session.reset().ok) return false;
+  for (const [name, minimum] of Object.entries(minimums)) {
+    const index = stats.indexOf(name);
+    if (index === -1) return false;
+    const base = session.draft().stats[index];
+    if (base === void 0) return false;
+    for (let current = base; current < minimum; current++) {
+      if (!session.buy(index).ok) return false;
+    }
+  }
+  return true;
+}
+function presentBirth(session, prefs) {
+  if (prefs.mode === "manual") return false;
+  if (prefs.mode === "repeat") return session.usePrevious().ok && session.accept().ok;
+  const catalogue = session.catalogue();
+  const restricted = prefs.mode === "constrained";
+  const races = catalogue.races.filter((race2) => !restricted || prefs.races.length === 0 || prefs.races.includes(race2.name));
+  const classes = catalogue.classes.filter((cls2) => !restricted || prefs.classes.length === 0 || prefs.classes.includes(cls2.name));
+  if (races.length === 0 || classes.length === 0) return false;
+  if (!catalogue.namePinned && !session.randomName().ok) return false;
+  if (!session.chooseRace(races[0].name).ok || !session.chooseClass(classes[0].name).ok || !session.roll().ok) return false;
+  const seed = session.draft().stats.reduce((value, stat) => Math.imul(value, 31) + stat, 0);
+  const rng = makeBorgRng(seed >>> 0);
+  const race = races[rng.randint0(races.length)];
+  const cls = classes[rng.randint0(classes.length)];
+  if (!session.chooseRace(race.name).ok || !session.chooseClass(cls.name).ok) return false;
+  if (!restricted) return session.roll().ok && session.accept().ok;
+  if (!applyMinimums(session, catalogue.stats, prefs.stats)) return false;
+  for (const [name, value] of Object.entries(prefs.options)) {
+    if (!session.setOption(name, value).ok) return false;
+  }
+  for (; ; ) {
+    const available = session.draft().statCosts.flatMap(({ canBuy }, index) => canBuy ? [index] : []);
+    if (available.length === 0) break;
+    if (!session.buy(available[rng.randint0(available.length)]).ok) break;
+  }
+  return session.accept().ok;
+}
+
+// src/core-api.ts
+var FEAT;
+var TV;
+var RSF;
+var MON_RACE_FLAG_ENTRIES;
+var MON_SPELL_ENTRIES;
+var REST_COMPLETE;
+var REST_ALL_POINTS;
+var bound = false;
+function bindCore(core) {
+  FEAT = core.FEAT;
+  TV = core.TV;
+  RSF = core.RSF;
+  MON_RACE_FLAG_ENTRIES = core.MON_RACE_FLAG_ENTRIES;
+  MON_SPELL_ENTRIES = core.MON_SPELL_ENTRIES;
+  REST_COMPLETE = core.REST_COMPLETE;
+  REST_ALL_POINTS = core.REST_ALL_POINTS;
+  bound = true;
+}
+function coreIsBound() {
+  return bound;
+}
+function racesByIndex(races) {
+  const byRidx = /* @__PURE__ */ new Map();
+  for (const r of races) byRidx.set(r.ridx, r);
+  return byRidx;
+}
+function raceRecord(race) {
+  return {
+    ridx: race.ridx,
+    dChar: race.dChar,
+    flags: raceFlagNames(race),
+    level: race.level,
+    sleep: race.sleep,
+    spellPower: race.spellPower,
+    freqInnate: race.freqInnate,
+    freqSpell: race.freqSpell,
+    hasFriends: race.friends.length > 0 || race.friendsBase.length > 0,
+    blows: raceBlows(race),
+    spells: raceSpellOrdinals(race)
+  };
+}
+function raceFlagNames(race) {
+  const out = /* @__PURE__ */ new Set();
+  for (const f of race.flags) {
+    const entry = MON_RACE_FLAG_ENTRIES[f];
+    if (entry) out.add(entry.name);
+  }
+  return out;
+}
+function raceSpellOrdinals(race) {
+  const out = [];
+  for (const f of race.spellFlags) {
+    if (MON_SPELL_ENTRIES[f]) out.push(f);
+  }
+  out.sort((a, b) => a - b);
+  return out;
+}
+function raceBlows(race) {
+  return race.blows.map((b) => {
+    const rv = b.dice ? b.dice.randomValue() : null;
+    return {
+      dice: rv ? rv.dice : 0,
+      sides: rv ? rv.sides : 0,
+      effect: b.effect.name
+    };
+  });
+}
+function artifactActivation(objects, name) {
+  return objects.findArtifact(name)?.activation ?? null;
+}
+function egoActivation(objects, name) {
+  return objects.findEgo(name)?.activation ?? null;
+}
+function kindActivation(objects, tval, sval) {
+  return objects.lookupKind(tval, sval)?.activation ?? null;
+}
+function kindPrice(objects, state, tval, sval) {
+  const kind = objects.lookupKind(tval, sval);
+  if (!kind) return null;
+  return { cost: kind.cost ?? 0, aware: kind.aware ?? state?.isAware?.(kind) ?? false };
+}
+function shopnumHere(state) {
+  return state.chunk.feature(state.actor.grid).shopnum;
+}
+function rememberedCell(cell) {
+  if (!cell) return cell;
+  const host = cell;
+  if (host.knownFeat === void 0) return cell;
+  const known = host.knownFeat >= 0;
+  return {
+    ...cell,
+    feat: known ? host.knownFeat : 0,
+    passable: known && host.knownPassable === true,
+    glow: cell.inView && cell.glow
+  };
+}
+function borgView(host) {
+  const view = {
+    // view: vitals, stats, status, depth and grid. API 2: view.player(). Speed, to-hit and AC here come
+    // from the live derive, so a worn rune the player has not learned still moves them. KnownPlayer
+    // shows the known values.
+    player: () => host.player(),
+    // view: the level's width and height. API 2: KnownLevel width/height.
+    mapBounds: () => host.mapBounds(),
+    // view: the pack, each item from its known twin. API 2: view.world().inventory.
+    inventory: () => host.inventory(),
+    // borg-junk.c:1189 scans quiver slots; inventory also includes these handles.
+    quiver: () => host.quiver?.() ?? [],
+    // view: worn gear by slot, each item from its known twin. API 2: view.world().equipment.
+    equipment: () => host.equipment(),
+    // view: objects remembered exactly on a grid, from their known twins. API 2: KnownLevel cell objects.
+    // The list is the live pile filtered by memory, so an object taken since it was seen drops out.
+    floorItems: (x, y) => host.floorItems(x, y),
+    // view: messages since the previous decision. API 2: the `message` event.
+    messages: () => host.messages(),
+    // view: the live stock of every town store, readable even from the dungeon. API 2
+    // view.world().stores hands over the same data, which keeps this a view read. Upstream's borg only
+    // knew the stock it saw on its last visit.
+    stores: () => host.stores(),
+    // view: the class's books and spells, with fail rates. API 2: view.world().spellbooks.
+    spellbooks: () => host.spellbooks(),
+    // view: the bound game constants (z_info). API 2: no call; a content lookup or a meta field.
+    constants: () => host.constants(),
+    // truth: perceived monsters only, with exact hp/maxHp, current speed, sleep/fear/confusion/stun
+    // timers, and every race flag and spell, learned or not. API 2: truth.monsters(), which also lists
+    // unseen monsters and has no "perceived" flag to filter them by.
+    monsters: () => host.monsters(),
+    // view: one grid, read through rememberedCell. On a host that reports knownFeat, feat and passable
+    // come from what the player remembers (an undiscovered hidden door reads as granite, a door changed
+    // out of sight keeps its old state) and glow counts only while the grid is in view. A host without
+    // knownFeat passes the live grid through, where those fields are truth. known, inView, monster,
+    // objectCount and trap follow what the player sees. API 2: view.world() map cells.
+    cell: (x, y) => rememberedCell(host.cell(x, y))
+  };
+  const simulate = host.simulateLoadout;
+  if (simulate) {
+    view.simulateLoadout = (change) => simulate.call(host, change);
+  }
+  return view;
+}
+function borgActions(host) {
+  return {
+    move: (...a) => host.move(...a),
+    melee: (...a) => host.melee(...a),
+    hold: (...a) => host.hold(...a),
+    rest: (...a) => host.rest(...a),
+    descend: (...a) => host.descend(...a),
+    ascend: (...a) => host.ascend(...a),
+    tunnel: (...a) => host.tunnel(...a),
+    open: (...a) => host.open(...a),
+    close: (...a) => host.close(...a),
+    disarm: (...a) => host.disarm(...a),
+    quaff: (...a) => host.quaff(...a),
+    read: (...a) => host.read(...a),
+    eat: (...a) => host.eat(...a),
+    wear: (...a) => host.wear(...a),
+    takeoff: (...a) => host.takeoff(...a),
+    drop: (...a) => host.drop(...a),
+    pickup: (...a) => host.pickup(...a),
+    aimWand: (...a) => host.aimWand(...a),
+    zapRod: (...a) => host.zapRod(...a),
+    useStaff: (...a) => host.useStaff(...a),
+    activate: (...a) => host.activate(...a),
+    fire: (...a) => host.fire(...a),
+    throw: (...a) => host.throw(...a),
+    cast: (...a) => host.cast(...a),
+    // Sets the game's target at once, outside any command. API 2: act.submit(token, { kind: "target", midx }).
+    setTargetMonster: (...a) => host.setTargetMonster(...a),
+    // Sets the game's target at once, outside any command. API 2: act.submit(token, { kind: "target", x, y }).
+    setTargetLocation: (...a) => host.setTargetLocation(...a),
+    shopBuy: (...a) => host.shopBuy(...a),
+    shopSell: (...a) => host.shopSell(...a),
+    shopExit: (...a) => host.shopExit(...a),
+    raw: (...a) => host.raw(...a)
+  };
+}
+function hostController(decide) {
+  return (view, act) => decide(borgView(view), borgActions(act));
+}
+
+// src/api2/caches.ts
+var RaceBook = class {
+  records = /* @__PURE__ */ new Map();
+  missing = /* @__PURE__ */ new Set();
+  get(ridx) {
+    return this.records.get(ridx);
+  }
+  /** Read the races of these indexes that are not known yet. */
+  async ensure(truth, indexes) {
+    const wanted = [...new Set(indexes)].filter((index) => !this.records.has(index) && !this.missing.has(index));
+    await Promise.all(
+      wanted.map(async (index) => {
+        const race = await truth.race(index);
+        if (race === null) {
+          this.missing.add(index);
+          return;
+        }
+        this.records.set(index, {
+          ridx: race.ridx,
+          flags: new Set(race.flags),
+          level: race.level,
+          sleep: race.sleep,
+          spellPower: race.spellPower,
+          freqInnate: race.freqInnate,
+          freqSpell: race.freqSpell,
+          hasFriends: race.hasFriends,
+          blows: race.blows.map((blow) => ({ dice: blow.dice, sides: blow.sides, effect: blow.effect })),
+          spells: [...race.spells].sort((a, b) => a - b)
+        });
+      })
+    );
+  }
+};
+var ActivationBook = class {
+  names = /* @__PURE__ */ new Map();
+  artifact(name) {
+    return this.names.get(`a:${name}`) ?? null;
+  }
+  ego(name) {
+    return this.names.get(`e:${name}`) ?? null;
+  }
+  kind(tval, sval) {
+    return this.names.get(`k:${String(tval)}:${String(sval)}`) ?? null;
+  }
+  /** Hypothetical equipment needs activation identities even when the item has never been worn. */
+  async ensure(api, items) {
+    const asks = /* @__PURE__ */ new Map();
+    for (const item of items) {
+      if (item === null || !item.activation) continue;
+      if (item.artifact && item.artifactName) asks.set(`a:${item.artifactName}`, { artifact: item.artifactName });
+      if (item.ego && item.egoName) asks.set(`e:${item.egoName}`, { ego: item.egoName });
+      asks.set(`k:${String(item.tval)}:${String(item.sval)}`, { tval: item.tval, sval: item.sval });
+    }
+    await Promise.all(
+      [...asks].filter(([key]) => !this.names.has(key)).map(async ([key, ref]) => {
+        const result = await api.content.activation(ref);
+        if (!result.ok) return;
+        this.names.set(key, result.value === null ? null : { name: result.value.name });
+      })
+    );
+  }
+};
+var SIMULATIONS_PER_ROUND = 48;
+var LoadoutBook = class {
+  gear = "";
+  answers = /* @__PURE__ */ new Map();
+  asked = /* @__PURE__ */ new Set();
+  wanted = /* @__PURE__ */ new Map();
+  /** Start a decision over this set of gear. */
+  begin(gear) {
+    if (gear === this.gear) return;
+    this.gear = gear;
+    this.answers.clear();
+    this.asked.clear();
+    this.wanted.clear();
+  }
+  /** How many answered questions the cache holds, for the log. */
+  get size() {
+    return this.answers.size;
+  }
+  /** Whether the last decision asked something the cache could not answer. */
+  get pending() {
+    return this.wanted.size > 0;
+  }
+  /** The answer for a change, or null while it is being read. */
+  answer(change) {
+    const key = JSON.stringify(change);
+    const base = this.answers.get("{}");
+    if (key !== "{}" && base === void 0) this.want("{}", {});
+    const hit = this.answers.get(key);
+    if (hit === void 0) {
+      this.want(key, change);
+      return null;
+    }
+    return key === "{}" || base !== void 0 ? hit : null;
+  }
+  want(key, change) {
+    if (this.asked.has(key)) return;
+    this.wanted.set(key, change);
+  }
+  /** Read the recorded questions from the game, up to a round's worth. Returns how many answers arrived. */
+  async settle(api, convert) {
+    const round = [...this.wanted].slice(0, SIMULATIONS_PER_ROUND);
+    const gear = this.gear;
+    for (const [key] of round) {
+      this.wanted.delete(key);
+      this.asked.add(key);
+    }
+    let arrived = 0;
+    await Promise.all(
+      round.map(async ([key, change]) => {
+        const result = await api.view.simulateLoadout(change);
+        if (!result.ok || gear !== this.gear) return;
+        this.answers.set(key, convert(result.value));
+        arrived += 1;
+      })
+    );
+    return arrived;
+  }
+};
+function gearSignature(inventory, equipment2, stores, player) {
+  const one = (item) => item === null ? "-" : `${String(item.handle)}:${item.kindKey}:${String(item.number)}:${String(item.toH)}:${String(item.toD)}:${String(item.toA)}`;
+  const stock = stores.map((store2) => `${String(store2.feat)}[${store2.stock.map(one).join(",")}]`).join(";");
+  return `${inventory.map(one).join(",")}|${equipment2.map(one).join(",")}|${stock}|${String(player?.level ?? 0)}|${String(player?.shopnum ?? -1)}`;
+}
+
+// src/api2/feed.ts
+async function watchMessages(api) {
+  let batch = [];
+  const result = await api.events.on("message", (event) => {
+    batch.push(event.text);
+  });
+  const subscription = result.ok ? result.value : null;
+  return {
+    drain: () => {
+      const out = batch;
+      batch = [];
+      return out;
+    },
+    stop: async () => {
+      if (subscription !== null) await api.events.off(subscription);
+    }
+  };
+}
+
+// src/trait/frame.ts
+var STAT_KEYS = ["str", "int", "wis", "dex", "con"];
+function statsOf(record2) {
+  const stats = record2?.["stats"];
+  const obj = stats !== null && typeof stats === "object" && !Array.isArray(stats) ? stats : {};
+  return STAT_KEYS.map((key) => typeof obj[key] === "number" ? obj[key] : 0);
+}
+function frameFromRecords(race, cls) {
+  const r = statsOf(race);
+  const c = statsOf(cls);
+  const frame = { statAdj: r.map((v, i) => v + (c[i] ?? 0)) };
+  const values = race?.["values"];
+  if (Array.isArray(values)) {
+    for (const value of values) {
+      const acid = typeof value === "string" ? /^RES_ACID\[(-?\d+)\]$/u.exec(value) : null;
+      if (acid) frame.acidResistance = Number(acid[1]) > 0;
+    }
+  }
+  const magic = cls?.["magic"];
+  if (magic !== null && typeof magic === "object" && !Array.isArray(magic)) {
+    const m = magic;
+    let total = 0;
+    for (const book of Array.isArray(cls?.["book"]) ? cls["book"] : []) {
+      if (book === null || typeof book !== "object" || Array.isArray(book)) continue;
+      const spells = book["spell"];
+      if (Array.isArray(spells)) total += spells.length;
+    }
+    return {
+      ...frame,
+      ...typeof m["first"] === "number" ? { spellFirst: m["first"] } : {},
+      ...typeof m["weight"] === "number" ? { spellWeight: m["weight"] } : {},
+      totalSpells: total
+    };
+  }
+  return { ...frame, totalSpells: 0 };
+}
+function frameBook(races, classes) {
+  const byName = (records) => new Map(records.filter((r) => typeof r["name"] === "string").map((r) => [r["name"], r]));
+  const raceRecords = byName(races);
+  const classRecords = byName(classes);
+  const memo = /* @__PURE__ */ new Map();
+  return (race, cls) => {
+    const key = `${race}\0${cls}`;
+    const cached = memo.get(key);
+    if (cached !== void 0) return cached;
+    const r = raceRecords.get(race);
+    const c = classRecords.get(cls);
+    const frame = r && c ? frameFromRecords(r, c) : null;
+    memo.set(key, frame);
+    return frame;
+  };
+}
+
+// src/api2/records.ts
+async function valueOf(call) {
+  const result = await call;
+  return result.ok ? result.value : null;
+}
+function recordFlags(value) {
+  const lines = Array.isArray(value) ? value : value === void 0 ? [] : [value];
+  const names2 = /* @__PURE__ */ new Set();
+  for (const line of lines) {
+    if (typeof line !== "string") continue;
+    for (const name of line.split("|")) {
+      const trimmed = name.trim();
+      if (trimmed !== "") names2.add(trimmed);
+    }
+  }
+  return names2;
+}
+function joined(value) {
+  return Array.isArray(value) ? value.filter((line) => typeof line === "string").join("") : "";
+}
+async function trapKinds(api) {
+  const records = await valueOf(api.content.records("trap")) ?? [];
+  return records.map((record2) => recordFlags(record2["flags"]).has("TRAP"));
+}
+async function blowActions(api) {
+  const records = await valueOf(api.content.records("blow_methods")) ?? [];
+  const out = [];
+  for (const record2 of records) {
+    const act = record2["act"];
+    if (!Array.isArray(act)) continue;
+    for (const line of act) if (typeof line === "string") out.push(line);
+  }
+  return out;
+}
+async function spellMessages(api) {
+  const records = await valueOf(api.content.records("monster_spell")) ?? [];
+  const table = RSF;
+  const out = [];
+  for (const record2 of records) {
+    const name = record2["name"];
+    const index = typeof name === "string" ? table[name] : void 0;
+    if (index === void 0) continue;
+    const level = (rec) => ({ message: joined(rec["message-vis"]), blindMessage: joined(rec["message-invis"]), missMessage: joined(rec["message-miss"]) });
+    const cutoffs = Array.isArray(record2["power-cutoff"]) ? record2["power-cutoff"] : [];
+    out.push({
+      index,
+      levels: [level(record2), ...cutoffs.filter((cut) => cut !== null && typeof cut === "object" && !Array.isArray(cut)).map(level)]
+    });
+  }
+  return out;
+}
+async function kindCosts(api) {
+  const records = await valueOf(api.content.records("object")) ?? [];
+  return records.map((record2) => typeof record2["cost"] === "number" ? record2["cost"] : 0);
+}
+async function monsterIdentities(api) {
+  const [races, bases, bound2] = await Promise.all([
+    valueOf(api.content.records("monster")),
+    valueOf(api.content.records("monster_base")),
+    valueOf(api.content.boundRecords("monster"))
+  ]);
+  const baseSymbols = new Map((bases ?? []).map((base) => [base["name"], base["glyph"]]));
+  const byName = /* @__PURE__ */ new Map();
+  for (const race of races ?? []) {
+    const name = race["name"];
+    const base = race["base"];
+    const symbol = race["glyph"] ?? baseSymbols.get(base);
+    if (typeof name === "string" && !byName.has(name)) byName.set(name, {
+      ...typeof symbol === "string" ? { symbol } : {},
+      ...typeof base === "string" ? { base } : {}
+    });
+  }
+  const identities = /* @__PURE__ */ new Map();
+  for (const race of bound2 ?? []) {
+    const identity = byName.get(race.name);
+    if (identity !== void 0) identities.set(race.index, identity);
+  }
+  return identities;
+}
+var ITEM_ANALYZERS = /* @__PURE__ */ new WeakMap();
+function itemAnalyzer(api) {
+  const cached = ITEM_ANALYZERS.get(api.content);
+  if (cached) return cached;
+  const read = async () => {
+    const [objects, egos, artifacts, properties] = await Promise.all([
+      valueOf(api.content.records("object")),
+      valueOf(api.content.records("ego_item")),
+      valueOf(api.content.records("artifact")),
+      valueOf(api.content.records("object_property"))
+    ]);
+    const byName = (records) => {
+      const names2 = /* @__PURE__ */ new Map();
+      for (const record2 of records ?? []) names2.set(record2["name"], names2.has(record2["name"]) ? null : record2);
+      return names2;
+    };
+    const egoNames = byName(egos);
+    const artifactNames = byName(artifacts);
+    const negative = new Set((properties ?? []).filter((record2) => record2["type"] === "flag" && typeof record2["power"] === "number" && record2["power"] < 0).map((record2) => record2["code"]));
+    const number = (value) => typeof value === "number" ? value : null;
+    const field = (value, key) => value && typeof value === "object" && !Array.isArray(value) ? value[key] : void 0;
+    return (item) => {
+      const index = /^kind:(\d+)$/.exec(item.kindKey);
+      const kind = index ? objects?.[Number(index[1])] : void 0;
+      const ego = egoNames.get(item.egoName);
+      const artifact = artifactNames.get(item.artifactName);
+      const dice = /^(\d+)d(\d+)$/.exec(String(field(kind?.["attack"], "hd") ?? ""));
+      const flags = recordFlags(ego?.["flags"]);
+      return {
+        cost: kind ? number(kind["cost"]) ?? 0 : null,
+        egoCost: ego ? number(field(ego["info"], "cost")) ?? 0 : null,
+        artifactCost: artifact ? number(artifact["cost"]) ?? 0 : null,
+        dd: dice ? Number(dice[1]) : item.dd,
+        ds: dice ? Number(dice[2]) : item.ds,
+        cursed: item.curses.length > 0 || item.flags.some((flag) => negative.has(flag)),
+        oneRing: artifact ? artifact["act"] === "BIZARRE" : item.artifactName === "'The One Ring'",
+        randomPower: item.ego && (!ego || ["RAND_POWER", "RAND_SUSTAIN", "RAND_BASE_RES", "RAND_HI_RES", "RAND_RES_POWER"].some((flag) => flags.has(flag))),
+        effects: (Array.isArray(kind?.["effect"]) ? kind["effect"] : []).map((effect) => ({
+          index: String(field(effect, "eff") ?? ""),
+          subtype: String(field(effect, "type") ?? "")
+        }))
+      };
+    };
+  };
+  const result = read();
+  ITEM_ANALYZERS.set(api.content, result);
+  return result;
+}
+async function magicRecords(api, effects) {
+  const [objects, classes] = await Promise.all([valueOf(api.content.boundRecords("object")), valueOf(api.content.records("class"))]);
+  const kinds = /* @__PURE__ */ new Map();
+  const dungeonBooks = /* @__PURE__ */ new Set();
+  const counts = /* @__PURE__ */ new Map();
+  const spells = /* @__PURE__ */ new Map();
+  const effectAim = new Map(effects.map((effect) => [effect.name, effect.aim]));
+  for (const object of [...objects ?? []].sort((a, b) => a.index - b.index)) {
+    const tval = object.tval;
+    if (tval === void 0) continue;
+    const sval = (counts.get(tval) ?? 0) + 1;
+    counts.set(tval, sval);
+    kinds.set(`${String(tval)}:${object.name}`, { tval, sval });
+  }
+  for (const cls of classes ?? []) {
+    let sidx = 0;
+    for (const book of Array.isArray(cls["book"]) ? cls["book"] : []) {
+      if (book === null || typeof book !== "object" || Array.isArray(book)) continue;
+      if (book["quality"] === "dungeon") dungeonBooks.add(`${String(cls["name"])}:${String(book["name"])}`);
+      for (const spell of Array.isArray(book["spell"]) ? book["spell"] : []) {
+        if (spell === null || typeof spell !== "object" || Array.isArray(spell)) continue;
+        const effect = Array.isArray(spell["effect"]) ? spell["effect"][0] : null;
+        if (effect !== null && typeof effect === "object" && !Array.isArray(effect) && typeof effect["eff"] === "string") {
+          const name = effect["eff"];
+          spells.set(`${String(cls["name"])}:${String(sidx)}`, { name, aim: effectAim.get(name) ?? false });
+        }
+        sidx++;
+      }
+    }
+  }
+  return {
+    bookKind: (tval, name, cls) => {
+      const kind = kinds.get(`${String(tval)}:${name}`) ?? null;
+      return kind === null || cls === void 0 ? kind : { ...kind, dungeon: dungeonBooks.has(`${cls}:${name}`) };
+    },
+    spellEffect: (cls, sidx) => spells.get(`${cls}:${String(sidx)}`) ?? null
+  };
+}
+async function frameRecords(api) {
+  const [races, classes] = await Promise.all([valueOf(api.content.records("p_race")), valueOf(api.content.records("class"))]);
+  if (!races || !classes) return null;
+  return frameBook(races, classes);
+}
+var DEFAULT_CONSTANTS = {
+  moveEnergy: 100,
+  maxSight: 20,
+  maxRange: 20,
+  fleeRange: 5,
+  turnRange: 5,
+  reproMonsterMax: 100,
+  reproMonsterRate: 8,
+  glyphHardness: 550,
+  dayLength: 1e4,
+  foodValue: 100,
+  foodStarve: 100,
+  foodFaint: 400,
+  foodWeak: 800,
+  foodHungry: 1500,
+  allocMonsterChance: 500,
+  storeTurns: 1e3,
+  lifeDrainPercent: 2,
+  levelMonsterMax: 1024,
+  floorSize: 23,
+  maxDepth: 128,
+  stairSkip: 1
+};
+var CONSTANT_SOURCES = {
+  maxSight: ["player", "max-sight"],
+  maxRange: ["player", "max-range"],
+  floorSize: ["carry-cap", "floor-size"],
+  /* borg_best_stuff_aux (54880cec7) follows the composed pack and home limits. */
+  packSize: ["carry-cap", "pack-size"],
+  storeInvenMax: ["store", "inven-max"],
+  maxDepth: ["world", "max-depth"],
+  stairSkip: ["world", "stair-skip"],
+  dayLength: ["world", "day-length"],
+  foodValue: ["player", "food-value"],
+  allocMonsterChance: ["mon-gen", "chance"],
+  storeTurns: ["store", "turns"],
+  lifeDrainPercent: ["mon-play", "life-drain"],
+  levelMonsterMax: ["level-max", "monsters"]
+};
+async function gameConstants(api) {
+  const records = await valueOf(api.content.records("constants")) ?? [];
+  const lookup = (section, label) => {
+    for (const record2 of records) {
+      const entries = record2[section];
+      if (!Array.isArray(entries)) continue;
+      for (const entry of entries) {
+        if (entry !== null && typeof entry === "object" && !Array.isArray(entry) && entry["label"] === label && typeof entry["value"] === "number") return entry["value"];
+      }
+    }
+    return void 0;
+  };
+  const out = { ...DEFAULT_CONSTANTS };
+  for (const [field, source] of Object.entries(CONSTANT_SOURCES)) {
+    const value = lookup(source[0], source[1]);
+    if (value !== void 0) out[field] = value;
+  }
+  return out;
+}
+var TIMED_RECORDS = {
+  blind: "BLIND",
+  confused: "CONFUSED",
+  afraid: "AFRAID",
+  poisoned: "POISONED",
+  cut: "CUT",
+  stun: "STUN",
+  paralyzed: "PARALYZED",
+  fast: "FAST",
+  sprint: "SPRINT",
+  protEvil: "PROTEVIL",
+  hero: "HERO",
+  shero: "SHERO",
+  shield: "SHIELD",
+  stoneskin: "STONESKIN",
+  blessed: "BLESSED",
+  fastcast: "FASTCAST",
+  resAcid: "OPP_ACID",
+  resElec: "OPP_ELEC",
+  resFire: "OPP_FIRE",
+  resCold: "OPP_COLD",
+  resPois: "OPP_POIS",
+  terror: "TERROR",
+  amnesia: "AMNESIA",
+  image: "IMAGE"
+};
+async function gradeFloors(api) {
+  const records = await valueOf(api.content.records("player_timed")) ?? [];
+  const out = /* @__PURE__ */ new Map();
+  for (const record2 of records) {
+    const name = record2["name"];
+    const grades = record2["grade"];
+    if (typeof name !== "string" || !Array.isArray(grades)) continue;
+    const floors = /* @__PURE__ */ new Map();
+    let floor = 1;
+    for (const grade of grades) {
+      if (grade === null || typeof grade !== "object" || Array.isArray(grade)) continue;
+      const label = grade["name"];
+      if (typeof label === "string" && label !== "" && !floors.has(label)) floors.set(label, floor);
+      if (typeof grade["max"] === "number") floor = grade["max"] + 1;
+    }
+    out.set(name, floors);
+  }
+  return out;
+}
+
+// src/api2/truth.ts
+function borgTruth(mod2) {
+  const truth = mod2.truth;
+  if (truth === void 0) return null;
+  return {
+    async perceivedMonsters() {
+      const result = await truth.monsters();
+      return result.ok ? result.value.filter((monster) => monster.perceived) : null;
+    },
+    async race(index) {
+      const result = await truth.race(index);
+      return result.ok ? result.value : null;
+    }
+  };
+}
+
+// src/api2/world.ts
+function writable(value) {
+  return structuredClone(value);
+}
+function playerView(known, floors) {
+  const { status, recall, descent, ...rest } = writable(known);
+  const timed = {};
+  for (const [field, record2] of Object.entries(TIMED_RECORDS)) {
+    const grade = status[field];
+    timed[field] = typeof grade === "string" ? floors.get(record2)?.get(grade) ?? 1 : 0;
+  }
+  return {
+    ...rest,
+    status: {
+      ...timed,
+      food: status.food * 100,
+      fearful: status.fearful,
+      countdown: typeof status.countdown === "number" ? status.countdown : 0
+    },
+    recall: recall ? 1 : 0,
+    descent: descent ? 1 : 0
+  };
+}
+function itemView(item, analyze) {
+  const { charging, fuel, ...rest } = writable(item);
+  const view = { ...rest, timeout: fuel ?? charging };
+  return analyze ? { ...view, borgAnalysis: analyze(view) } : view;
+}
+function storeItemView(item, analyze) {
+  const { index, price } = item;
+  return { ...itemView(item, analyze), index, ...price === void 0 ? {} : { price } };
+}
+var BAND_SHARE = { unhurt: 1, somewhat: 0.8, wounded: 0.42, badly: 0.17, almost: 0.05 };
+function knownMonsterView(monster) {
+  const has2 = (status) => monster.status.includes(status);
+  const maxHp = monster.averageHp !== null && monster.averageHp > 0 ? monster.averageHp : 100;
+  const hp = monster.health === "unhurt" ? maxHp : Math.min(maxHp - 1, Math.max(1, Math.round(maxHp * BAND_SHARE[monster.health])));
+  const view = {
+    id: monster.id,
+    race: monster.race,
+    raceIndex: monster.raceIndex,
+    grid: { x: monster.grid.x, y: monster.grid.y },
+    visible: monster.visible,
+    hp,
+    maxHp,
+    speed: monster.raceSpeed,
+    asleep: has2("asleep"),
+    afraid: has2("afraid"),
+    confused: has2("confused"),
+    stunned: has2("stunned"),
+    level: monster.raceLevel,
+    poisoned: false,
+    raceFlags: [...monster.knownFlags],
+    unique: monster.unique,
+    questGuardian: monster.questGuardian,
+    finalGuardian: monster.finalGuardian,
+    spellFlags: [...monster.knownSpells],
+    knownSpellFlags: [...monster.knownSpells]
+  };
+  if (monster.raceId !== void 0) view.raceId = monster.raceId;
+  if (monster.glyph !== void 0) view.glyph = monster.glyph;
+  return view;
+}
+async function monsterViews(known, reads) {
+  const listed = known.monsters ?? [];
+  if (reads.truth === null) return listed.map(knownMonsterView);
+  const real = await reads.truth.perceivedMonsters();
+  if (real === null) return listed.map(knownMonsterView);
+  const byGrid = /* @__PURE__ */ new Map();
+  for (const monster of listed) byGrid.set(`${String(monster.grid.x)},${String(monster.grid.y)}`, monster);
+  const out = [];
+  for (const monster of real) {
+    const named = byGrid.get(`${String(monster.grid.x)},${String(monster.grid.y)}`);
+    if (named === void 0 || named.raceIndex !== monster.raceIndex) continue;
+    const view = {
+      id: named.id,
+      race: monster.race,
+      raceIndex: monster.raceIndex,
+      grid: { x: monster.grid.x, y: monster.grid.y },
+      visible: monster.visible,
+      hp: monster.hp,
+      maxHp: monster.maxHp,
+      speed: monster.speed,
+      asleep: monster.asleep,
+      afraid: monster.afraid,
+      confused: monster.confused,
+      stunned: monster.stunned,
+      level: monster.level,
+      poisoned: monster.poisoned,
+      raceFlags: [...monster.raceFlags],
+      unique: monster.unique,
+      questGuardian: monster.questGuardian,
+      finalGuardian: monster.finalGuardian,
+      spellFlags: [...monster.spellFlags],
+      knownSpellFlags: [...monster.knownSpellFlags]
+    };
+    if (monster.raceId !== void 0) view.raceId = monster.raceId;
+    if (monster.glyph !== void 0) view.glyph = monster.glyph;
+    out.push(view);
+  }
+  return out;
+}
+function simulationView(floors) {
+  const loadout = (view) => ({
+    player: playerView(view.player, floors),
+    equipment: view.equipment.map((item) => item === null ? null : itemView(item)),
+    inventory: view.inventory.map((item) => itemView(item)),
+    stats: writable(view.stats)
+  });
+  return (simulation) => ({
+    before: loadout(simulation.before),
+    after: loadout(simulation.after),
+    delta: writable(simulation.delta),
+    placements: simulation.placements.map((placement) => ({ slot: placement.slot, worn: itemView(placement.worn), displaced: placement.displaced === null ? null : itemView(placement.displaced) })),
+    unresolved: writable(simulation.unresolved)
+  });
+}
+async function readWorld(api, reads) {
+  const known = await valueOf(api.view.world());
+  if (known === null || known.player === null) return null;
+  const options = typeof api.view.options === "function" ? await valueOf(api.view.options()) : null;
+  const birthRandarts = typeof options?.birth?.birth_randarts === "boolean" ? options.birth.birth_randarts : null;
+  const { statics } = reads;
+  const player = playerView(known.player, statics.floors);
+  const analyze = await itemAnalyzer(api);
+  const adapt = (item) => itemView(item, analyze);
+  const inventory = (known.inventory ?? []).map(adapt);
+  const equipment2 = (known.equipment ?? []).map((item) => item === null ? null : adapt(item));
+  const quiver = (known.quiver ?? []).map(adapt);
+  const floorHere = (known.floorHere ?? []).map(adapt);
+  const monsters = await monsterViews(known, reads);
+  if (reads.truth !== null) await reads.races.ensure(reads.truth, monsters.map((monster) => monster.raceIndex));
+  await reads.activations.ensure(api, [...equipment2, ...inventory, ...(known.stores ?? []).flatMap((store2) => store2.stock.map(adapt))]);
+  reads.loadouts.begin(gearSignature(known.inventory ?? [], known.equipment ?? [], known.stores ?? [], known.player));
+  const width = known.level?.width ?? 0;
+  const height = known.level?.height ?? 0;
+  const cells = /* @__PURE__ */ new Map();
+  for (const cell2 of known.level?.cells ?? []) cells.set(cell2.y * width + cell2.x, cell2);
+  const occupants = /* @__PURE__ */ new Map();
+  for (const monster of monsters) occupants.set(monster.grid.y * width + monster.grid.x, monster.id);
+  const cell = (x, y) => {
+    if (x < 0 || y < 0 || x >= width || y >= height) return null;
+    const occupant = player.grid.x === x && player.grid.y === y ? -1 : occupants.get(y * width + x) ?? 0;
+    const remembered = cells.get(y * width + x);
+    if (remembered === void 0) {
+      return { x, y, feat: 0, passable: false, inView: false, seen: false, known: false, monster: occupant, objectCount: 0, knownObjectCount: 0, glow: false, trap: false, vault: false };
+    }
+    const memory = remembered.remembered;
+    const view2 = {
+      x,
+      y,
+      feat: memory.feat,
+      passable: memory.passable,
+      inView: remembered.visible,
+      seen: remembered.seen,
+      known: true,
+      vault: remembered.vault,
+      monster: occupant,
+      objectCount: memory.objects.length,
+      knownObjectCount: memory.objects.length,
+      /* borg_check_dark_only uses glow; the known view limits it to visible grids. */
+      glow: remembered.visible && remembered.glow,
+      /* The disarm command's own check: a visible trap whose kind is a TRAP and that is not disabled. */
+      trap: memory.traps.some((trap) => !trap.disabled && statics.trapKinds[trap.index] === true)
+    };
+    if (memory.featCode !== void 0) view2.featCode = memory.featCode;
+    return view2;
+  };
+  const kinds = /* @__PURE__ */ new Map();
+  const noteKinds = (items) => {
+    for (const item of items) {
+      const index = /^kind:(\d+)$/.exec(item.kindKey);
+      if (!item.aware || index === null) continue;
+      kinds.set(`${String(item.tval)}:${String(item.sval)}`, { cost: statics.kindCosts[Number(index[1])] ?? 0, aware: true });
+    }
+  };
+  noteKinds(inventory);
+  noteKinds(quiver);
+  noteKinds(floorHere);
+  noteKinds(equipment2.filter((item) => item !== null));
+  const floorOf = (x, y) => (cells.get(y * width + x)?.remembered.items ?? []).map(adapt);
+  for (const remembered of cells.values()) noteKinds((remembered.remembered.items ?? []).map(adapt));
+  const view = {
+    apiVersion: "2.0.0",
+    turn: () => known.turn ?? 0,
+    player: () => writable(player),
+    monsters: () => monsters.map((monster) => writable(monster)),
+    cell,
+    mapBounds: () => ({ width, height }),
+    inventory: () => [...inventory],
+    quiver: () => [...quiver],
+    equipment: () => [...equipment2],
+    floorItems: (x, y) => x === player.grid.x && y === player.grid.y ? [...floorHere] : floorOf(x, y),
+    target: () => known.target === null ? null : { midx: known.target.monster ?? 0, grid: { x: known.target.grid.x, y: known.target.grid.y } },
+    messages: () => reads.messages?.drain() ?? [],
+    stores: () => (known.stores ?? []).map((store2) => ({ ...writable(store2), stock: store2.stock.map((item) => storeItemView(item, analyze)) })),
+    spellbooks: () => (known.spellbooks ?? []).map((book) => writable(book)),
+    constants: () => ({ ...statics.constants }),
+    inputToken: () => ({ epoch: known.token.epoch, revision: known.token.revision }),
+    simulateLoadout: (change) => reads.loadouts.answer(change)
+  };
+  return { view, ...known.level ? { levelId: known.level.levelId } : {}, facts: { shopnum: known.player.shopnum, kinds, birthRandarts } };
+}
+
+// src/api2/host.ts
+var unit = () => void 0;
+var NO_FACTS = { shopnum: null, kinds: /* @__PURE__ */ new Map() };
+function birthOptionNames(mod2) {
+  const OptionState = mod2.engine?.core?.OptionState;
+  return OptionState ? Object.keys(new OptionState().snapshot().birth) : [];
+}
+function createBridge(mod2) {
+  const truth = borgTruth(mod2);
+  const races = new RaceBook();
+  const activations = new ActivationBook();
+  const loadouts = new LoadoutBook();
+  let statics = null;
+  let feed = null;
+  let endSubscription = null;
+  let discardBirthMessages = mod2.meta.newCharacter;
+  let input = null;
+  let facts = NO_FACTS;
+  let blows = [];
+  let spells = [];
+  let magic = null;
+  let frame = null;
+  let identities = /* @__PURE__ */ new Map();
+  const objects = {
+    lookupKind: (tval, sval) => {
+      const activation = activations.kind(tval, sval);
+      const price = facts.kinds.get(`${String(tval)}:${String(sval)}`);
+      return activation === null && price === void 0 ? null : { activation, ...price === void 0 ? {} : { cost: price.cost, aware: price.aware } };
+    },
+    findEgo: (name) => ({ activation: activations.ego(name) }),
+    findArtifact: (name) => ({ activation: activations.artifact(name) })
+  };
+  return {
+    hasTruth: truth !== null,
+    async prime(onRunEnd) {
+      const engine = mod2.engine;
+      if (engine === void 0) throw new Error("the game gave the Borg no engine, so it cannot bind the engine's constants");
+      bindCore(engine.core);
+      if (!coreIsBound()) throw new Error("the Borg could not take the engine from the engine domain");
+      const [constants, floors, traps, costs, actions, messages] = await Promise.all([gameConstants(mod2), gradeFloors(mod2), trapKinds(mod2), kindCosts(mod2), blowActions(mod2), spellMessages(mod2)]);
+      statics = { constants, floors, trapKinds: traps, kindCosts: costs };
+      blows = actions;
+      spells = messages;
+      magic = await magicRecords(mod2, engine.core.EFFECT_ENTRIES);
+      frame = await frameRecords(mod2);
+      identities = await monsterIdentities(mod2);
+      feed = await watchMessages(mod2);
+      if (onRunEnd) {
+        const result = await mod2.events.on("run-end", (event) => {
+          if (event.report?.outcome === "death") {
+            feed?.drain();
+            discardBirthMessages = true;
+          }
+          return onRunEnd(event);
+        });
+        if (result.ok) endSubscription = result.value;
+      }
+    },
+    async readWorld() {
+      if (statics === null) return null;
+      const world = await readWorld(mod2, { statics, races, activations, loadouts, truth, messages: feed ?? void 0 });
+      if (world !== null) {
+        facts = world.facts;
+        if (discardBirthMessages) {
+          discardBirthMessages = false;
+          feed?.drain();
+        }
+      }
+      return world;
+    },
+    setInput(next) {
+      input = next;
+    },
+    input: () => input,
+    loadoutsPending: () => loadouts.pending,
+    async settleLoadouts() {
+      if (statics === null) return 0;
+      return loadouts.settle(mod2, simulationView(statics.floors));
+    },
+    resolverInput() {
+      return {
+        raceRecord: (ridx) => races.get(ridx),
+        raceSymbol: (ridx) => identities.get(ridx)?.symbol,
+        raceBase: (ridx) => identities.get(ridx)?.base,
+        objects,
+        birthRandarts: () => facts.birthRandarts ?? null,
+        /* borg_think dispatches on the store screen, not the entrance grid (borg-think.c:324). */
+        shopnum: () => input?.phase === "store" ? facts.shopnum : null,
+        kindCost: (tval, sval) => facts.kinds.get(`${String(tval)}:${String(sval)}`) ?? null,
+        blowMethods: blows.map((message) => ({ messages: [message] })),
+        monsterSpells: spells,
+        ...magic,
+        ...frame ? { frame } : {}
+      };
+    },
+    async dispose() {
+      const stop = feed?.stop().catch(unit);
+      feed = null;
+      const off = endSubscription === null ? void 0 : mod2.events.off(endSubscription).catch(unit);
+      endSubscription = null;
+      await Promise.all([stop, off]);
+    }
+  };
+}
+
+// birth-settings.ts
+var STATS = ["STR", "INT", "WIS", "DEX", "CON"];
+var MODES = ["Manual birth", "Repeat character", "Random character", "Constrained random"];
+async function choose(title, question, choices) {
+  const answer = await title.choose(question, choices);
+  return answer.ok ? answer.value : null;
+}
+async function selectNames(title, label, choices, previous) {
+  if (choices.length === 0) return previous;
+  const selected = new Set(previous);
+  for (; ; ) {
+    const rows = choices.map((name2) => `${selected.has(name2) ? "[x]" : "[ ]"} ${name2}`);
+    const answer = await choose(title, label, ["Done", "Allow all", ...rows]);
+    if (answer === null) return previous;
+    if (answer === 0) return [...selected];
+    if (answer === 1) return [];
+    const name = choices[answer - 2];
+    if (name === void 0) return previous;
+    if (!selected.delete(name)) selected.add(name);
+  }
+}
+async function editStats(title, previous) {
+  const draft = { ...previous };
+  for (; ; ) {
+    const index = await choose(title, "Minimum birth stats", ["Done", ...STATS.map((stat2) => `${stat2} ${draft[stat2] ?? "Any"}`)]);
+    if (index === null) return previous;
+    if (index === 0) return draft;
+    const stat = STATS[index - 1];
+    if (!stat) return previous;
+    const value = await choose(title, `Minimum ${stat}`, ["Any", "10", "11", "12", "13", "14", "15", "16", "17", "18"]);
+    if (value === 0) delete draft[stat];
+    else if (value !== null) draft[stat] = value + 9;
+  }
+}
+async function editOptions(title, names2, previous) {
+  if (names2.length === 0) return previous;
+  const draft = { ...previous };
+  for (; ; ) {
+    const labels = names2.map((name2) => `${name2}: ${draft[name2] === void 0 ? "Any" : draft[name2] ? "On" : "Off"}`);
+    const index = await choose(title, "Birth options", ["Done", ...labels]);
+    if (index === null) return previous;
+    if (index === 0) return draft;
+    const name = names2[index - 1];
+    if (!name) return previous;
+    const value = await choose(title, name, ["Any", "On", "Off"]);
+    if (value === 0) delete draft[name];
+    else if (value !== null) draft[name] = value === 1;
+  }
+}
+async function namesFrom(mod2, file) {
+  const rows = await mod2.content.records(file);
+  if (!rows.ok) return [];
+  return rows.value.flatMap((row) => typeof row["name"] === "string" ? [row["name"]] : []);
+}
+async function editConstraints(mod2, title, previous) {
+  let draft = previous;
+  for (; ; ) {
+    const action = await choose(title, "Birth constraints", ["Save settings", "Allowed races", "Allowed classes", "Minimum stats", "Birth options"]);
+    switch (action) {
+      case 0:
+        return draft;
+      case 1:
+        draft = { ...draft, races: await selectNames(title, "Allowed races", await namesFrom(mod2, "p_race"), draft.races) };
+        break;
+      case 2:
+        draft = { ...draft, classes: await selectNames(title, "Allowed classes", await namesFrom(mod2, "class"), draft.classes) };
+        break;
+      case 3:
+        draft = { ...draft, stats: await editStats(title, draft.stats) };
+        break;
+      case 4:
+        draft = { ...draft, options: await editOptions(title, birthOptionNames(mod2), draft.options) };
+        break;
+      default:
+        return null;
+    }
+  }
+}
+function registerBirthSettings(mod2) {
+  const title = mod2.presentation?.title;
+  if (!title) return;
+  void title.registerRow({
+    id: "birth-settings",
+    label: "Borg birth settings",
+    key: "J",
+    async run() {
+      const previous = await readBirthPreferences(mod2.store.prefs);
+      const labels = MODES.map((label, index) => `${BIRTH_MODES[index] === previous.mode ? "[x] " : ""}${label}`);
+      const choice = await choose(title, "Borg birth mode", labels);
+      const mode = choice !== null ? BIRTH_MODES[choice] : void 0;
+      if (!mode) return;
+      let next = { ...previous, mode };
+      if (mode === "constrained") next = await editConstraints(mod2, title, next);
+      if (next && !await writeBirthPreferences(mod2.store.prefs, next)) await choose(title, "Settings could not save", ["Back"]);
+    }
+  });
+}
+
 // title.ts
 var TITLE_LABEL = "New Borg character";
 var TITLE_KEY = "B";
@@ -631,218 +1817,6 @@ var BorgWorld = class {
     this.detect.wipe();
   }
 };
-
-// src/rng.ts
-var Rng = class {
-  value;
-  constructor(seed) {
-    this.value = seed >>> 0;
-  }
-  reseed(seed) {
-    this.value = seed >>> 0;
-  }
-  randint0(m) {
-    if (m > 268435456) throw new RangeError(`Rand_div: m must be <= 0x10000000, got ${m}`);
-    if (m <= 1) return 0;
-    const n = Math.trunc(268435456 / m);
-    for (; ; ) {
-      this.value = Math.imul(this.value, 1103515245) + 12345 >>> 0;
-      const r = Math.trunc((this.value >>> 4 & 268435455) / n);
-      if (r < m) return r;
-    }
-  }
-  randint1(m) {
-    return this.randint0(m) + 1;
-  }
-  randSpread(a, d) {
-    return a + this.randint0(1 + d + d) - d;
-  }
-};
-var BORG_LOCAL_SEED = 12648430;
-function makeBorgRng(seed = BORG_LOCAL_SEED) {
-  return new Rng(seed >>> 0);
-}
-
-// src/core-api.ts
-var FEAT;
-var TV;
-var RSF;
-var MON_RACE_FLAG_ENTRIES;
-var MON_SPELL_ENTRIES;
-var REST_COMPLETE;
-var REST_ALL_POINTS;
-var bound = false;
-function bindCore(core) {
-  FEAT = core.FEAT;
-  TV = core.TV;
-  RSF = core.RSF;
-  MON_RACE_FLAG_ENTRIES = core.MON_RACE_FLAG_ENTRIES;
-  MON_SPELL_ENTRIES = core.MON_SPELL_ENTRIES;
-  REST_COMPLETE = core.REST_COMPLETE;
-  REST_ALL_POINTS = core.REST_ALL_POINTS;
-  bound = true;
-}
-function coreIsBound() {
-  return bound;
-}
-function racesByIndex(races) {
-  const byRidx = /* @__PURE__ */ new Map();
-  for (const r of races) byRidx.set(r.ridx, r);
-  return byRidx;
-}
-function raceRecord(race) {
-  return {
-    ridx: race.ridx,
-    dChar: race.dChar,
-    flags: raceFlagNames(race),
-    level: race.level,
-    sleep: race.sleep,
-    spellPower: race.spellPower,
-    freqInnate: race.freqInnate,
-    freqSpell: race.freqSpell,
-    hasFriends: race.friends.length > 0 || race.friendsBase.length > 0,
-    blows: raceBlows(race),
-    spells: raceSpellOrdinals(race)
-  };
-}
-function raceFlagNames(race) {
-  const out = /* @__PURE__ */ new Set();
-  for (const f of race.flags) {
-    const entry = MON_RACE_FLAG_ENTRIES[f];
-    if (entry) out.add(entry.name);
-  }
-  return out;
-}
-function raceSpellOrdinals(race) {
-  const out = [];
-  for (const f of race.spellFlags) {
-    if (MON_SPELL_ENTRIES[f]) out.push(f);
-  }
-  out.sort((a, b) => a - b);
-  return out;
-}
-function raceBlows(race) {
-  return race.blows.map((b) => {
-    const rv = b.dice ? b.dice.randomValue() : null;
-    return {
-      dice: rv ? rv.dice : 0,
-      sides: rv ? rv.sides : 0,
-      effect: b.effect.name
-    };
-  });
-}
-function artifactActivation(objects, name) {
-  return objects.findArtifact(name)?.activation ?? null;
-}
-function egoActivation(objects, name) {
-  return objects.findEgo(name)?.activation ?? null;
-}
-function kindActivation(objects, tval, sval) {
-  return objects.lookupKind(tval, sval)?.activation ?? null;
-}
-function kindPrice(objects, state, tval, sval) {
-  const kind = objects.lookupKind(tval, sval);
-  if (!kind) return null;
-  return { cost: kind.cost ?? 0, aware: kind.aware ?? state?.isAware?.(kind) ?? false };
-}
-function shopnumHere(state) {
-  return state.chunk.feature(state.actor.grid).shopnum;
-}
-function rememberedCell(cell) {
-  if (!cell) return cell;
-  const host = cell;
-  if (host.knownFeat === void 0) return cell;
-  const known = host.knownFeat >= 0;
-  return {
-    ...cell,
-    feat: known ? host.knownFeat : 0,
-    passable: known && host.knownPassable === true,
-    glow: cell.inView && cell.glow
-  };
-}
-function borgView(host) {
-  const view = {
-    // view: vitals, stats, status, depth and grid. API 2: view.player(). Speed, to-hit and AC here come
-    // from the live derive, so a worn rune the player has not learned still moves them. KnownPlayer
-    // shows the known values.
-    player: () => host.player(),
-    // view: the level's width and height. API 2: KnownLevel width/height.
-    mapBounds: () => host.mapBounds(),
-    // view: the pack, each item from its known twin. API 2: view.world().inventory.
-    inventory: () => host.inventory(),
-    // borg-junk.c:1189 scans quiver slots; inventory also includes these handles.
-    quiver: () => host.quiver?.() ?? [],
-    // view: worn gear by slot, each item from its known twin. API 2: view.world().equipment.
-    equipment: () => host.equipment(),
-    // view: objects remembered exactly on a grid, from their known twins. API 2: KnownLevel cell objects.
-    // The list is the live pile filtered by memory, so an object taken since it was seen drops out.
-    floorItems: (x, y) => host.floorItems(x, y),
-    // view: messages since the previous decision. API 2: the `message` event.
-    messages: () => host.messages(),
-    // view: the live stock of every town store, readable even from the dungeon. API 2
-    // view.world().stores hands over the same data, which keeps this a view read. Upstream's borg only
-    // knew the stock it saw on its last visit.
-    stores: () => host.stores(),
-    // view: the class's books and spells, with fail rates. API 2: view.world().spellbooks.
-    spellbooks: () => host.spellbooks(),
-    // view: the bound game constants (z_info). API 2: no call; a content lookup or a meta field.
-    constants: () => host.constants(),
-    // truth: perceived monsters only, with exact hp/maxHp, current speed, sleep/fear/confusion/stun
-    // timers, and every race flag and spell, learned or not. API 2: truth.monsters(), which also lists
-    // unseen monsters and has no "perceived" flag to filter them by.
-    monsters: () => host.monsters(),
-    // view: one grid, read through rememberedCell. On a host that reports knownFeat, feat and passable
-    // come from what the player remembers (an undiscovered hidden door reads as granite, a door changed
-    // out of sight keeps its old state) and glow counts only while the grid is in view. A host without
-    // knownFeat passes the live grid through, where those fields are truth. known, inView, monster,
-    // objectCount and trap follow what the player sees. API 2: view.world() map cells.
-    cell: (x, y) => rememberedCell(host.cell(x, y))
-  };
-  const simulate = host.simulateLoadout;
-  if (simulate) {
-    view.simulateLoadout = (change) => simulate.call(host, change);
-  }
-  return view;
-}
-function borgActions(host) {
-  return {
-    move: (...a) => host.move(...a),
-    melee: (...a) => host.melee(...a),
-    hold: (...a) => host.hold(...a),
-    rest: (...a) => host.rest(...a),
-    descend: (...a) => host.descend(...a),
-    ascend: (...a) => host.ascend(...a),
-    tunnel: (...a) => host.tunnel(...a),
-    open: (...a) => host.open(...a),
-    close: (...a) => host.close(...a),
-    disarm: (...a) => host.disarm(...a),
-    quaff: (...a) => host.quaff(...a),
-    read: (...a) => host.read(...a),
-    eat: (...a) => host.eat(...a),
-    wear: (...a) => host.wear(...a),
-    takeoff: (...a) => host.takeoff(...a),
-    drop: (...a) => host.drop(...a),
-    pickup: (...a) => host.pickup(...a),
-    aimWand: (...a) => host.aimWand(...a),
-    zapRod: (...a) => host.zapRod(...a),
-    useStaff: (...a) => host.useStaff(...a),
-    activate: (...a) => host.activate(...a),
-    fire: (...a) => host.fire(...a),
-    throw: (...a) => host.throw(...a),
-    cast: (...a) => host.cast(...a),
-    // Sets the game's target at once, outside any command. API 2: act.submit(token, { kind: "target", midx }).
-    setTargetMonster: (...a) => host.setTargetMonster(...a),
-    // Sets the game's target at once, outside any command. API 2: act.submit(token, { kind: "target", x, y }).
-    setTargetLocation: (...a) => host.setTargetLocation(...a),
-    shopBuy: (...a) => host.shopBuy(...a),
-    shopSell: (...a) => host.shopSell(...a),
-    shopExit: (...a) => host.shopExit(...a),
-    raw: (...a) => host.raw(...a)
-  };
-}
-function hostController(decide) {
-  return (view, act) => decide(borgView(view), borgActions(act));
-}
 
 // src/trait/trait-index.ts
 var BI_MAX = 270 /* MAX */;
@@ -11425,7 +12399,7 @@ function borgRecover(ctx, d, playerHas2) {
 function valueKnown(item, d) {
   return !!d?.itemValue || item.value !== void 0;
 }
-function valueOf(item, d) {
+function valueOf2(item, d) {
   if (d?.itemValue) return d.itemValue(item);
   return item.value ?? 0;
 }
@@ -11446,7 +12420,7 @@ function borgCrushJunk(ctx, d) {
     if (isBook2(item.tval)) continue;
     if (item.tval === TV.SCROLL && !item.aware) continue;
     if (!valueKnown(item, d)) continue;
-    let value = valueOf(item, d);
+    let value = valueOf2(item, d);
     if ((item.tval === TV.STAFF || item.tval === TV.WAND) && isAware(item, d) && item.number > item.pval) {
       value = 0;
     }
@@ -17658,7 +18632,7 @@ function isInvisibleAttacker(who) {
   const lower = who.toLowerCase();
   return lower.startsWith("something") || lower.startsWith("it");
 }
-function locateAttacker(w, names, who, r) {
+function locateAttacker(w, names2, who, r) {
   if (isInvisibleAttacker(who)) {
     if (w.clock - w.self.temp.needSeeInvis > 50) w.self.temp.needSeeInvis = w.clock;
     return 0;
@@ -17669,7 +18643,7 @@ function locateAttacker(w, names, who, r) {
   let best = 0;
   let bestD = r + 1;
   for (const [i, k] of w.kills.entries()) {
-    const name = names.get(k.mIdx);
+    const name = names2.get(k.mIdx);
     if (name === void 0) continue;
     if (name.toLowerCase() !== wanted) continue;
     const d = distance2(px, py, k.pos.x, k.pos.y);
@@ -17685,7 +18659,7 @@ function whoBefore(msg, m) {
   if (at <= 0) return null;
   return msg.slice(0, at - 1);
 }
-function borgReactMessages(world, messages, visibleIds, names = /* @__PURE__ */ new Map(), tables = emptyMessageTables()) {
+function borgReactMessages(world, messages, visibleIds, names2 = /* @__PURE__ */ new Map(), tables = emptyMessageTables()) {
   let deleted = 0;
   let ignoreCombat = !!world.self.trait[119 /* ISPARALYZED */];
   const hitDist = 1;
@@ -17882,7 +18856,7 @@ function borgReactMessages(world, messages, visibleIds, names = /* @__PURE__ */ 
     const missSuffix = SUFFIX_MISS_BY.find((s) => msg.endsWith(s));
     if (missSuffix !== void 0) {
       const who = msg.slice(0, msg.length - missSuffix.length);
-      if (locateAttacker(world, names, who, hitDist) === 0) raiseFear(missFear);
+      if (locateAttacker(world, names2, who, hitDist) === 0) raiseFear(missFear);
       continue;
     }
     let hit = null;
@@ -17894,7 +18868,7 @@ function borgReactMessages(world, messages, visibleIds, names = /* @__PURE__ */ 
     }
     if (hit) {
       const who = whoBefore(msg, hit);
-      if (who !== null && locateAttacker(world, names, who, hitDist) === 0) {
+      if (who !== null && locateAttacker(world, names2, who, hitDist) === 0) {
         raiseFear(hitFear);
       }
       continue;
@@ -17914,7 +18888,7 @@ function borgReactMessages(world, messages, visibleIds, names = /* @__PURE__ */ 
       const at = msg.indexOf(entry.message.p1);
       if (at <= 0) break;
       const who = msg.slice(0, at - 1);
-      if (locateAttacker(world, names, who, hitDist) === 0) {
+      if (locateAttacker(world, names2, who, hitDist) === 0) {
         raiseFear(borgFearSpell(world, entry.index));
       }
       break;
@@ -18099,11 +19073,11 @@ function ingestMonsters(world, view, raceSymbol) {
   }
   const hallucinating = (world.self.trait[120 /* ISIMAGE */] ?? 0) !== 0;
   const visibleIds = /* @__PURE__ */ new Set();
-  const names = /* @__PURE__ */ new Map();
+  const names2 = /* @__PURE__ */ new Map();
   for (const m of hallucinating ? [] : view.monsters()) {
     if (!m.visible) continue;
     visibleIds.add(m.id);
-    names.set(m.id, m.race);
+    names2.set(m.id, m.race);
     let idx = byMidx.get(m.id);
     const isNew = idx === void 0;
     if (idx === void 0) {
@@ -18166,7 +19140,7 @@ function ingestMonsters(world, view, raceSymbol) {
     if (world.clock - k.when < BORG_EXPIRE_TURNS && !imageAndAfraid) continue;
     world.kills.delete(i, world);
   }
-  return { ids: visibleIds, names };
+  return { ids: visibleIds, names: names2 };
 }
 function clearLocalRegionFear(world) {
   const region = getFearCaches(world).region2d;
@@ -18480,8 +19454,8 @@ function equippedActivation(item, objects) {
 function findActivatedItem(ctx, act, checkCharge, objects) {
   for (const item of ctx.view.equipment()) {
     if (!item) continue;
-    const record = equippedActivation(item, objects);
-    if (!record || actToken(record) !== act) continue;
+    const record2 = equippedActivation(item, objects);
+    if (!record2 || actToken(record2) !== act) continue;
     if (checkCharge && item.timeout >= 1) continue;
     return item;
   }
@@ -18492,24 +19466,24 @@ function makeCoreResolvers(input) {
   const resolveMonsterFacts = (ctx, killIndex) => {
     const kill = ctx.world.kills.at(killIndex);
     const race = byRidx.get(kill.rIdx);
-    const record = input.raceRecord?.(kill.rIdx) ?? (race ? raceRecord(race) : void 0);
-    if (!record) return { ...defaultResolveMonsterFacts(ctx, killIndex), dChar: input.raceSymbol?.(kill.rIdx) };
+    const record2 = input.raceRecord?.(kill.rIdx) ?? (race ? raceRecord(race) : void 0);
+    if (!record2) return { ...defaultResolveMonsterFacts(ctx, killIndex), dChar: input.raceSymbol?.(kill.rIdx) };
     return {
-      rIdx: record.ridx,
-      dChar: record.dChar ?? input.raceSymbol?.(kill.rIdx),
-      flags: record.flags,
-      level: record.level,
-      sleep: record.sleep,
-      spellPower: record.spellPower,
-      freqInnate: record.freqInnate,
-      freqSpell: record.freqSpell,
-      hasFriends: record.hasFriends,
-      blows: record.blows.map((b) => ({
+      rIdx: record2.ridx,
+      dChar: record2.dChar ?? input.raceSymbol?.(kill.rIdx),
+      flags: record2.flags,
+      level: record2.level,
+      sleep: record2.sleep,
+      spellPower: record2.spellPower,
+      freqInnate: record2.freqInnate,
+      freqSpell: record2.freqSpell,
+      hasFriends: record2.hasFriends,
+      blows: record2.blows.map((b) => ({
         dice: b.dice,
         sides: b.sides,
         effect: borgMonBlowEffect(b.effect)
       })),
-      spells: record.spells
+      spells: record2.spells
     };
   };
   const objects = input.objects;
@@ -18558,799 +19532,6 @@ function makeCoreResolvers(input) {
     loadoutDangerAnswer: (ctx, change) => borgSimulateDangerAnswer(ctx, change),
     birthRandarts: () => input.birthRandarts?.() ?? null,
     raceBase: (ridx) => input.raceBase?.(ridx)
-  };
-}
-
-// src/api2/caches.ts
-var RaceBook = class {
-  records = /* @__PURE__ */ new Map();
-  missing = /* @__PURE__ */ new Set();
-  get(ridx) {
-    return this.records.get(ridx);
-  }
-  /** Read the races of these indexes that are not known yet. */
-  async ensure(truth, indexes) {
-    const wanted = [...new Set(indexes)].filter((index) => !this.records.has(index) && !this.missing.has(index));
-    await Promise.all(
-      wanted.map(async (index) => {
-        const race = await truth.race(index);
-        if (race === null) {
-          this.missing.add(index);
-          return;
-        }
-        this.records.set(index, {
-          ridx: race.ridx,
-          flags: new Set(race.flags),
-          level: race.level,
-          sleep: race.sleep,
-          spellPower: race.spellPower,
-          freqInnate: race.freqInnate,
-          freqSpell: race.freqSpell,
-          hasFriends: race.hasFriends,
-          blows: race.blows.map((blow) => ({ dice: blow.dice, sides: blow.sides, effect: blow.effect })),
-          spells: [...race.spells].sort((a, b) => a - b)
-        });
-      })
-    );
-  }
-};
-var ActivationBook = class {
-  names = /* @__PURE__ */ new Map();
-  artifact(name) {
-    return this.names.get(`a:${name}`) ?? null;
-  }
-  ego(name) {
-    return this.names.get(`e:${name}`) ?? null;
-  }
-  kind(tval, sval) {
-    return this.names.get(`k:${String(tval)}:${String(sval)}`) ?? null;
-  }
-  /** Hypothetical equipment needs activation identities even when the item has never been worn. */
-  async ensure(api, items) {
-    const asks = /* @__PURE__ */ new Map();
-    for (const item of items) {
-      if (item === null || !item.activation) continue;
-      if (item.artifact && item.artifactName) asks.set(`a:${item.artifactName}`, { artifact: item.artifactName });
-      if (item.ego && item.egoName) asks.set(`e:${item.egoName}`, { ego: item.egoName });
-      asks.set(`k:${String(item.tval)}:${String(item.sval)}`, { tval: item.tval, sval: item.sval });
-    }
-    await Promise.all(
-      [...asks].filter(([key]) => !this.names.has(key)).map(async ([key, ref]) => {
-        const result = await api.content.activation(ref);
-        if (!result.ok) return;
-        this.names.set(key, result.value === null ? null : { name: result.value.name });
-      })
-    );
-  }
-};
-var SIMULATIONS_PER_ROUND = 48;
-var LoadoutBook = class {
-  gear = "";
-  answers = /* @__PURE__ */ new Map();
-  asked = /* @__PURE__ */ new Set();
-  wanted = /* @__PURE__ */ new Map();
-  /** Start a decision over this set of gear. */
-  begin(gear) {
-    if (gear === this.gear) return;
-    this.gear = gear;
-    this.answers.clear();
-    this.asked.clear();
-    this.wanted.clear();
-  }
-  /** How many answered questions the cache holds, for the log. */
-  get size() {
-    return this.answers.size;
-  }
-  /** Whether the last decision asked something the cache could not answer. */
-  get pending() {
-    return this.wanted.size > 0;
-  }
-  /** The answer for a change, or null while it is being read. */
-  answer(change) {
-    const key = JSON.stringify(change);
-    const base = this.answers.get("{}");
-    if (key !== "{}" && base === void 0) this.want("{}", {});
-    const hit = this.answers.get(key);
-    if (hit === void 0) {
-      this.want(key, change);
-      return null;
-    }
-    return key === "{}" || base !== void 0 ? hit : null;
-  }
-  want(key, change) {
-    if (this.asked.has(key)) return;
-    this.wanted.set(key, change);
-  }
-  /** Read the recorded questions from the game, up to a round's worth. Returns how many answers arrived. */
-  async settle(api, convert) {
-    const round = [...this.wanted].slice(0, SIMULATIONS_PER_ROUND);
-    const gear = this.gear;
-    for (const [key] of round) {
-      this.wanted.delete(key);
-      this.asked.add(key);
-    }
-    let arrived = 0;
-    await Promise.all(
-      round.map(async ([key, change]) => {
-        const result = await api.view.simulateLoadout(change);
-        if (!result.ok || gear !== this.gear) return;
-        this.answers.set(key, convert(result.value));
-        arrived += 1;
-      })
-    );
-    return arrived;
-  }
-};
-function gearSignature(inventory, equipment2, stores, player) {
-  const one = (item) => item === null ? "-" : `${String(item.handle)}:${item.kindKey}:${String(item.number)}:${String(item.toH)}:${String(item.toD)}:${String(item.toA)}`;
-  const stock = stores.map((store2) => `${String(store2.feat)}[${store2.stock.map(one).join(",")}]`).join(";");
-  return `${inventory.map(one).join(",")}|${equipment2.map(one).join(",")}|${stock}|${String(player?.level ?? 0)}|${String(player?.shopnum ?? -1)}`;
-}
-
-// src/api2/feed.ts
-async function watchMessages(api) {
-  let batch = [];
-  const result = await api.events.on("message", (event) => {
-    batch.push(event.text);
-  });
-  const subscription = result.ok ? result.value : null;
-  return {
-    drain: () => {
-      const out = batch;
-      batch = [];
-      return out;
-    },
-    stop: async () => {
-      if (subscription !== null) await api.events.off(subscription);
-    }
-  };
-}
-
-// src/trait/frame.ts
-var STAT_KEYS = ["str", "int", "wis", "dex", "con"];
-function statsOf(record) {
-  const stats = record?.["stats"];
-  const obj = stats !== null && typeof stats === "object" && !Array.isArray(stats) ? stats : {};
-  return STAT_KEYS.map((key) => typeof obj[key] === "number" ? obj[key] : 0);
-}
-function frameFromRecords(race, cls) {
-  const r = statsOf(race);
-  const c = statsOf(cls);
-  const frame = { statAdj: r.map((v, i) => v + (c[i] ?? 0)) };
-  const values = race?.["values"];
-  if (Array.isArray(values)) {
-    for (const value of values) {
-      const acid = typeof value === "string" ? /^RES_ACID\[(-?\d+)\]$/u.exec(value) : null;
-      if (acid) frame.acidResistance = Number(acid[1]) > 0;
-    }
-  }
-  const magic = cls?.["magic"];
-  if (magic !== null && typeof magic === "object" && !Array.isArray(magic)) {
-    const m = magic;
-    let total = 0;
-    for (const book of Array.isArray(cls?.["book"]) ? cls["book"] : []) {
-      if (book === null || typeof book !== "object" || Array.isArray(book)) continue;
-      const spells = book["spell"];
-      if (Array.isArray(spells)) total += spells.length;
-    }
-    return {
-      ...frame,
-      ...typeof m["first"] === "number" ? { spellFirst: m["first"] } : {},
-      ...typeof m["weight"] === "number" ? { spellWeight: m["weight"] } : {},
-      totalSpells: total
-    };
-  }
-  return { ...frame, totalSpells: 0 };
-}
-function frameBook(races, classes) {
-  const byName = (records) => new Map(records.filter((r) => typeof r["name"] === "string").map((r) => [r["name"], r]));
-  const raceRecords = byName(races);
-  const classRecords = byName(classes);
-  const memo = /* @__PURE__ */ new Map();
-  return (race, cls) => {
-    const key = `${race}\0${cls}`;
-    const cached = memo.get(key);
-    if (cached !== void 0) return cached;
-    const r = raceRecords.get(race);
-    const c = classRecords.get(cls);
-    const frame = r && c ? frameFromRecords(r, c) : null;
-    memo.set(key, frame);
-    return frame;
-  };
-}
-
-// src/api2/records.ts
-async function valueOf2(call) {
-  const result = await call;
-  return result.ok ? result.value : null;
-}
-function recordFlags(value) {
-  const lines = Array.isArray(value) ? value : value === void 0 ? [] : [value];
-  const names = /* @__PURE__ */ new Set();
-  for (const line of lines) {
-    if (typeof line !== "string") continue;
-    for (const name of line.split("|")) {
-      const trimmed = name.trim();
-      if (trimmed !== "") names.add(trimmed);
-    }
-  }
-  return names;
-}
-function joined(value) {
-  return Array.isArray(value) ? value.filter((line) => typeof line === "string").join("") : "";
-}
-async function trapKinds(api) {
-  const records = await valueOf2(api.content.records("trap")) ?? [];
-  return records.map((record) => recordFlags(record["flags"]).has("TRAP"));
-}
-async function blowActions(api) {
-  const records = await valueOf2(api.content.records("blow_methods")) ?? [];
-  const out = [];
-  for (const record of records) {
-    const act = record["act"];
-    if (!Array.isArray(act)) continue;
-    for (const line of act) if (typeof line === "string") out.push(line);
-  }
-  return out;
-}
-async function spellMessages(api) {
-  const records = await valueOf2(api.content.records("monster_spell")) ?? [];
-  const table = RSF;
-  const out = [];
-  for (const record of records) {
-    const name = record["name"];
-    const index = typeof name === "string" ? table[name] : void 0;
-    if (index === void 0) continue;
-    const level = (rec) => ({ message: joined(rec["message-vis"]), blindMessage: joined(rec["message-invis"]), missMessage: joined(rec["message-miss"]) });
-    const cutoffs = Array.isArray(record["power-cutoff"]) ? record["power-cutoff"] : [];
-    out.push({
-      index,
-      levels: [level(record), ...cutoffs.filter((cut) => cut !== null && typeof cut === "object" && !Array.isArray(cut)).map(level)]
-    });
-  }
-  return out;
-}
-async function kindCosts(api) {
-  const records = await valueOf2(api.content.records("object")) ?? [];
-  return records.map((record) => typeof record["cost"] === "number" ? record["cost"] : 0);
-}
-async function monsterIdentities(api) {
-  const [races, bases, bound2] = await Promise.all([
-    valueOf2(api.content.records("monster")),
-    valueOf2(api.content.records("monster_base")),
-    valueOf2(api.content.boundRecords("monster"))
-  ]);
-  const baseSymbols = new Map((bases ?? []).map((base) => [base["name"], base["glyph"]]));
-  const byName = /* @__PURE__ */ new Map();
-  for (const race of races ?? []) {
-    const name = race["name"];
-    const base = race["base"];
-    const symbol = race["glyph"] ?? baseSymbols.get(base);
-    if (typeof name === "string" && !byName.has(name)) byName.set(name, {
-      ...typeof symbol === "string" ? { symbol } : {},
-      ...typeof base === "string" ? { base } : {}
-    });
-  }
-  const identities = /* @__PURE__ */ new Map();
-  for (const race of bound2 ?? []) {
-    const identity = byName.get(race.name);
-    if (identity !== void 0) identities.set(race.index, identity);
-  }
-  return identities;
-}
-var ITEM_ANALYZERS = /* @__PURE__ */ new WeakMap();
-function itemAnalyzer(api) {
-  const cached = ITEM_ANALYZERS.get(api.content);
-  if (cached) return cached;
-  const read = async () => {
-    const [objects, egos, artifacts, properties] = await Promise.all([
-      valueOf2(api.content.records("object")),
-      valueOf2(api.content.records("ego_item")),
-      valueOf2(api.content.records("artifact")),
-      valueOf2(api.content.records("object_property"))
-    ]);
-    const byName = (records) => {
-      const names = /* @__PURE__ */ new Map();
-      for (const record of records ?? []) names.set(record["name"], names.has(record["name"]) ? null : record);
-      return names;
-    };
-    const egoNames = byName(egos);
-    const artifactNames = byName(artifacts);
-    const negative = new Set((properties ?? []).filter((record) => record["type"] === "flag" && typeof record["power"] === "number" && record["power"] < 0).map((record) => record["code"]));
-    const number = (value) => typeof value === "number" ? value : null;
-    const field = (value, key) => value && typeof value === "object" && !Array.isArray(value) ? value[key] : void 0;
-    return (item) => {
-      const index = /^kind:(\d+)$/.exec(item.kindKey);
-      const kind = index ? objects?.[Number(index[1])] : void 0;
-      const ego = egoNames.get(item.egoName);
-      const artifact = artifactNames.get(item.artifactName);
-      const dice = /^(\d+)d(\d+)$/.exec(String(field(kind?.["attack"], "hd") ?? ""));
-      const flags = recordFlags(ego?.["flags"]);
-      return {
-        cost: kind ? number(kind["cost"]) ?? 0 : null,
-        egoCost: ego ? number(field(ego["info"], "cost")) ?? 0 : null,
-        artifactCost: artifact ? number(artifact["cost"]) ?? 0 : null,
-        dd: dice ? Number(dice[1]) : item.dd,
-        ds: dice ? Number(dice[2]) : item.ds,
-        cursed: item.curses.length > 0 || item.flags.some((flag) => negative.has(flag)),
-        oneRing: artifact ? artifact["act"] === "BIZARRE" : item.artifactName === "'The One Ring'",
-        randomPower: item.ego && (!ego || ["RAND_POWER", "RAND_SUSTAIN", "RAND_BASE_RES", "RAND_HI_RES", "RAND_RES_POWER"].some((flag) => flags.has(flag))),
-        effects: (Array.isArray(kind?.["effect"]) ? kind["effect"] : []).map((effect) => ({
-          index: String(field(effect, "eff") ?? ""),
-          subtype: String(field(effect, "type") ?? "")
-        }))
-      };
-    };
-  };
-  const result = read();
-  ITEM_ANALYZERS.set(api.content, result);
-  return result;
-}
-async function magicRecords(api, effects) {
-  const [objects, classes] = await Promise.all([valueOf2(api.content.boundRecords("object")), valueOf2(api.content.records("class"))]);
-  const kinds = /* @__PURE__ */ new Map();
-  const dungeonBooks = /* @__PURE__ */ new Set();
-  const counts = /* @__PURE__ */ new Map();
-  const spells = /* @__PURE__ */ new Map();
-  const effectAim = new Map(effects.map((effect) => [effect.name, effect.aim]));
-  for (const object of [...objects ?? []].sort((a, b) => a.index - b.index)) {
-    const tval = object.tval;
-    if (tval === void 0) continue;
-    const sval = (counts.get(tval) ?? 0) + 1;
-    counts.set(tval, sval);
-    kinds.set(`${String(tval)}:${object.name}`, { tval, sval });
-  }
-  for (const cls of classes ?? []) {
-    let sidx = 0;
-    for (const book of Array.isArray(cls["book"]) ? cls["book"] : []) {
-      if (book === null || typeof book !== "object" || Array.isArray(book)) continue;
-      if (book["quality"] === "dungeon") dungeonBooks.add(`${String(cls["name"])}:${String(book["name"])}`);
-      for (const spell of Array.isArray(book["spell"]) ? book["spell"] : []) {
-        if (spell === null || typeof spell !== "object" || Array.isArray(spell)) continue;
-        const effect = Array.isArray(spell["effect"]) ? spell["effect"][0] : null;
-        if (effect !== null && typeof effect === "object" && !Array.isArray(effect) && typeof effect["eff"] === "string") {
-          const name = effect["eff"];
-          spells.set(`${String(cls["name"])}:${String(sidx)}`, { name, aim: effectAim.get(name) ?? false });
-        }
-        sidx++;
-      }
-    }
-  }
-  return {
-    bookKind: (tval, name, cls) => {
-      const kind = kinds.get(`${String(tval)}:${name}`) ?? null;
-      return kind === null || cls === void 0 ? kind : { ...kind, dungeon: dungeonBooks.has(`${cls}:${name}`) };
-    },
-    spellEffect: (cls, sidx) => spells.get(`${cls}:${String(sidx)}`) ?? null
-  };
-}
-async function frameRecords(api) {
-  const [races, classes] = await Promise.all([valueOf2(api.content.records("p_race")), valueOf2(api.content.records("class"))]);
-  if (!races || !classes) return null;
-  return frameBook(races, classes);
-}
-var DEFAULT_CONSTANTS = {
-  moveEnergy: 100,
-  maxSight: 20,
-  maxRange: 20,
-  fleeRange: 5,
-  turnRange: 5,
-  reproMonsterMax: 100,
-  reproMonsterRate: 8,
-  glyphHardness: 550,
-  dayLength: 1e4,
-  foodValue: 100,
-  foodStarve: 100,
-  foodFaint: 400,
-  foodWeak: 800,
-  foodHungry: 1500,
-  allocMonsterChance: 500,
-  storeTurns: 1e3,
-  lifeDrainPercent: 2,
-  levelMonsterMax: 1024,
-  floorSize: 23,
-  maxDepth: 128,
-  stairSkip: 1
-};
-var CONSTANT_SOURCES = {
-  maxSight: ["player", "max-sight"],
-  maxRange: ["player", "max-range"],
-  floorSize: ["carry-cap", "floor-size"],
-  /* borg_best_stuff_aux (54880cec7) follows the composed pack and home limits. */
-  packSize: ["carry-cap", "pack-size"],
-  storeInvenMax: ["store", "inven-max"],
-  maxDepth: ["world", "max-depth"],
-  stairSkip: ["world", "stair-skip"],
-  dayLength: ["world", "day-length"],
-  foodValue: ["player", "food-value"],
-  allocMonsterChance: ["mon-gen", "chance"],
-  storeTurns: ["store", "turns"],
-  lifeDrainPercent: ["mon-play", "life-drain"],
-  levelMonsterMax: ["level-max", "monsters"]
-};
-async function gameConstants(api) {
-  const records = await valueOf2(api.content.records("constants")) ?? [];
-  const lookup = (section, label) => {
-    for (const record of records) {
-      const entries = record[section];
-      if (!Array.isArray(entries)) continue;
-      for (const entry of entries) {
-        if (entry !== null && typeof entry === "object" && !Array.isArray(entry) && entry["label"] === label && typeof entry["value"] === "number") return entry["value"];
-      }
-    }
-    return void 0;
-  };
-  const out = { ...DEFAULT_CONSTANTS };
-  for (const [field, source] of Object.entries(CONSTANT_SOURCES)) {
-    const value = lookup(source[0], source[1]);
-    if (value !== void 0) out[field] = value;
-  }
-  return out;
-}
-var TIMED_RECORDS = {
-  blind: "BLIND",
-  confused: "CONFUSED",
-  afraid: "AFRAID",
-  poisoned: "POISONED",
-  cut: "CUT",
-  stun: "STUN",
-  paralyzed: "PARALYZED",
-  fast: "FAST",
-  sprint: "SPRINT",
-  protEvil: "PROTEVIL",
-  hero: "HERO",
-  shero: "SHERO",
-  shield: "SHIELD",
-  stoneskin: "STONESKIN",
-  blessed: "BLESSED",
-  fastcast: "FASTCAST",
-  resAcid: "OPP_ACID",
-  resElec: "OPP_ELEC",
-  resFire: "OPP_FIRE",
-  resCold: "OPP_COLD",
-  resPois: "OPP_POIS",
-  terror: "TERROR",
-  amnesia: "AMNESIA",
-  image: "IMAGE"
-};
-async function gradeFloors(api) {
-  const records = await valueOf2(api.content.records("player_timed")) ?? [];
-  const out = /* @__PURE__ */ new Map();
-  for (const record of records) {
-    const name = record["name"];
-    const grades = record["grade"];
-    if (typeof name !== "string" || !Array.isArray(grades)) continue;
-    const floors = /* @__PURE__ */ new Map();
-    let floor = 1;
-    for (const grade of grades) {
-      if (grade === null || typeof grade !== "object" || Array.isArray(grade)) continue;
-      const label = grade["name"];
-      if (typeof label === "string" && label !== "" && !floors.has(label)) floors.set(label, floor);
-      if (typeof grade["max"] === "number") floor = grade["max"] + 1;
-    }
-    out.set(name, floors);
-  }
-  return out;
-}
-
-// src/api2/truth.ts
-function borgTruth(mod2) {
-  const truth = mod2.truth;
-  if (truth === void 0) return null;
-  return {
-    async perceivedMonsters() {
-      const result = await truth.monsters();
-      return result.ok ? result.value.filter((monster) => monster.perceived) : null;
-    },
-    async race(index) {
-      const result = await truth.race(index);
-      return result.ok ? result.value : null;
-    }
-  };
-}
-
-// src/api2/world.ts
-function writable(value) {
-  return structuredClone(value);
-}
-function playerView(known, floors) {
-  const { status, recall, descent, ...rest } = writable(known);
-  const timed = {};
-  for (const [field, record] of Object.entries(TIMED_RECORDS)) {
-    const grade = status[field];
-    timed[field] = typeof grade === "string" ? floors.get(record)?.get(grade) ?? 1 : 0;
-  }
-  return {
-    ...rest,
-    status: {
-      ...timed,
-      food: status.food * 100,
-      fearful: status.fearful,
-      countdown: typeof status.countdown === "number" ? status.countdown : 0
-    },
-    recall: recall ? 1 : 0,
-    descent: descent ? 1 : 0
-  };
-}
-function itemView(item, analyze) {
-  const { charging, fuel, ...rest } = writable(item);
-  const view = { ...rest, timeout: fuel ?? charging };
-  return analyze ? { ...view, borgAnalysis: analyze(view) } : view;
-}
-function storeItemView(item, analyze) {
-  const { index, price } = item;
-  return { ...itemView(item, analyze), index, ...price === void 0 ? {} : { price } };
-}
-var BAND_SHARE = { unhurt: 1, somewhat: 0.8, wounded: 0.42, badly: 0.17, almost: 0.05 };
-function knownMonsterView(monster) {
-  const has2 = (status) => monster.status.includes(status);
-  const maxHp = monster.averageHp !== null && monster.averageHp > 0 ? monster.averageHp : 100;
-  const hp = monster.health === "unhurt" ? maxHp : Math.min(maxHp - 1, Math.max(1, Math.round(maxHp * BAND_SHARE[monster.health])));
-  const view = {
-    id: monster.id,
-    race: monster.race,
-    raceIndex: monster.raceIndex,
-    grid: { x: monster.grid.x, y: monster.grid.y },
-    visible: monster.visible,
-    hp,
-    maxHp,
-    speed: monster.raceSpeed,
-    asleep: has2("asleep"),
-    afraid: has2("afraid"),
-    confused: has2("confused"),
-    stunned: has2("stunned"),
-    level: monster.raceLevel,
-    poisoned: false,
-    raceFlags: [...monster.knownFlags],
-    unique: monster.unique,
-    questGuardian: monster.questGuardian,
-    finalGuardian: monster.finalGuardian,
-    spellFlags: [...monster.knownSpells],
-    knownSpellFlags: [...monster.knownSpells]
-  };
-  if (monster.raceId !== void 0) view.raceId = monster.raceId;
-  if (monster.glyph !== void 0) view.glyph = monster.glyph;
-  return view;
-}
-async function monsterViews(known, reads) {
-  const listed = known.monsters ?? [];
-  if (reads.truth === null) return listed.map(knownMonsterView);
-  const real = await reads.truth.perceivedMonsters();
-  if (real === null) return listed.map(knownMonsterView);
-  const byGrid = /* @__PURE__ */ new Map();
-  for (const monster of listed) byGrid.set(`${String(monster.grid.x)},${String(monster.grid.y)}`, monster);
-  const out = [];
-  for (const monster of real) {
-    const named = byGrid.get(`${String(monster.grid.x)},${String(monster.grid.y)}`);
-    if (named === void 0 || named.raceIndex !== monster.raceIndex) continue;
-    const view = {
-      id: named.id,
-      race: monster.race,
-      raceIndex: monster.raceIndex,
-      grid: { x: monster.grid.x, y: monster.grid.y },
-      visible: monster.visible,
-      hp: monster.hp,
-      maxHp: monster.maxHp,
-      speed: monster.speed,
-      asleep: monster.asleep,
-      afraid: monster.afraid,
-      confused: monster.confused,
-      stunned: monster.stunned,
-      level: monster.level,
-      poisoned: monster.poisoned,
-      raceFlags: [...monster.raceFlags],
-      unique: monster.unique,
-      questGuardian: monster.questGuardian,
-      finalGuardian: monster.finalGuardian,
-      spellFlags: [...monster.spellFlags],
-      knownSpellFlags: [...monster.knownSpellFlags]
-    };
-    if (monster.raceId !== void 0) view.raceId = monster.raceId;
-    if (monster.glyph !== void 0) view.glyph = monster.glyph;
-    out.push(view);
-  }
-  return out;
-}
-function simulationView(floors) {
-  const loadout = (view) => ({
-    player: playerView(view.player, floors),
-    equipment: view.equipment.map((item) => item === null ? null : itemView(item)),
-    inventory: view.inventory.map((item) => itemView(item)),
-    stats: writable(view.stats)
-  });
-  return (simulation) => ({
-    before: loadout(simulation.before),
-    after: loadout(simulation.after),
-    delta: writable(simulation.delta),
-    placements: simulation.placements.map((placement) => ({ slot: placement.slot, worn: itemView(placement.worn), displaced: placement.displaced === null ? null : itemView(placement.displaced) })),
-    unresolved: writable(simulation.unresolved)
-  });
-}
-async function readWorld(api, reads) {
-  const known = await valueOf2(api.view.world());
-  if (known === null || known.player === null) return null;
-  const options = typeof api.view.options === "function" ? await valueOf2(api.view.options()) : null;
-  const birthRandarts = typeof options?.birth?.birth_randarts === "boolean" ? options.birth.birth_randarts : null;
-  const { statics } = reads;
-  const player = playerView(known.player, statics.floors);
-  const analyze = await itemAnalyzer(api);
-  const adapt = (item) => itemView(item, analyze);
-  const inventory = (known.inventory ?? []).map(adapt);
-  const equipment2 = (known.equipment ?? []).map((item) => item === null ? null : adapt(item));
-  const quiver = (known.quiver ?? []).map(adapt);
-  const floorHere = (known.floorHere ?? []).map(adapt);
-  const monsters = await monsterViews(known, reads);
-  if (reads.truth !== null) await reads.races.ensure(reads.truth, monsters.map((monster) => monster.raceIndex));
-  await reads.activations.ensure(api, [...equipment2, ...inventory, ...(known.stores ?? []).flatMap((store2) => store2.stock.map(adapt))]);
-  reads.loadouts.begin(gearSignature(known.inventory ?? [], known.equipment ?? [], known.stores ?? [], known.player));
-  const width = known.level?.width ?? 0;
-  const height = known.level?.height ?? 0;
-  const cells = /* @__PURE__ */ new Map();
-  for (const cell2 of known.level?.cells ?? []) cells.set(cell2.y * width + cell2.x, cell2);
-  const occupants = /* @__PURE__ */ new Map();
-  for (const monster of monsters) occupants.set(monster.grid.y * width + monster.grid.x, monster.id);
-  const cell = (x, y) => {
-    if (x < 0 || y < 0 || x >= width || y >= height) return null;
-    const occupant = player.grid.x === x && player.grid.y === y ? -1 : occupants.get(y * width + x) ?? 0;
-    const remembered = cells.get(y * width + x);
-    if (remembered === void 0) {
-      return { x, y, feat: 0, passable: false, inView: false, seen: false, known: false, monster: occupant, objectCount: 0, knownObjectCount: 0, glow: false, trap: false, vault: false };
-    }
-    const memory = remembered.remembered;
-    const view2 = {
-      x,
-      y,
-      feat: memory.feat,
-      passable: memory.passable,
-      inView: remembered.visible,
-      seen: remembered.seen,
-      known: true,
-      vault: remembered.vault,
-      monster: occupant,
-      objectCount: memory.objects.length,
-      knownObjectCount: memory.objects.length,
-      /* borg_check_dark_only uses glow; the known view limits it to visible grids. */
-      glow: remembered.visible && remembered.glow,
-      /* The disarm command's own check: a visible trap whose kind is a TRAP and that is not disabled. */
-      trap: memory.traps.some((trap) => !trap.disabled && statics.trapKinds[trap.index] === true)
-    };
-    if (memory.featCode !== void 0) view2.featCode = memory.featCode;
-    return view2;
-  };
-  const kinds = /* @__PURE__ */ new Map();
-  const noteKinds = (items) => {
-    for (const item of items) {
-      const index = /^kind:(\d+)$/.exec(item.kindKey);
-      if (!item.aware || index === null) continue;
-      kinds.set(`${String(item.tval)}:${String(item.sval)}`, { cost: statics.kindCosts[Number(index[1])] ?? 0, aware: true });
-    }
-  };
-  noteKinds(inventory);
-  noteKinds(quiver);
-  noteKinds(floorHere);
-  noteKinds(equipment2.filter((item) => item !== null));
-  const floorOf = (x, y) => (cells.get(y * width + x)?.remembered.items ?? []).map(adapt);
-  for (const remembered of cells.values()) noteKinds((remembered.remembered.items ?? []).map(adapt));
-  const view = {
-    apiVersion: "2.0.0",
-    turn: () => known.turn ?? 0,
-    player: () => writable(player),
-    monsters: () => monsters.map((monster) => writable(monster)),
-    cell,
-    mapBounds: () => ({ width, height }),
-    inventory: () => [...inventory],
-    quiver: () => [...quiver],
-    equipment: () => [...equipment2],
-    floorItems: (x, y) => x === player.grid.x && y === player.grid.y ? [...floorHere] : floorOf(x, y),
-    target: () => known.target === null ? null : { midx: known.target.monster ?? 0, grid: { x: known.target.grid.x, y: known.target.grid.y } },
-    messages: () => reads.messages?.drain() ?? [],
-    stores: () => (known.stores ?? []).map((store2) => ({ ...writable(store2), stock: store2.stock.map((item) => storeItemView(item, analyze)) })),
-    spellbooks: () => (known.spellbooks ?? []).map((book) => writable(book)),
-    constants: () => ({ ...statics.constants }),
-    inputToken: () => ({ epoch: known.token.epoch, revision: known.token.revision }),
-    simulateLoadout: (change) => reads.loadouts.answer(change)
-  };
-  return { view, ...known.level ? { levelId: known.level.levelId } : {}, facts: { shopnum: known.player.shopnum, kinds, birthRandarts } };
-}
-
-// src/api2/host.ts
-var unit = () => void 0;
-var NO_FACTS = { shopnum: null, kinds: /* @__PURE__ */ new Map() };
-function createBridge(mod2) {
-  const truth = borgTruth(mod2);
-  const races = new RaceBook();
-  const activations = new ActivationBook();
-  const loadouts = new LoadoutBook();
-  let statics = null;
-  let feed = null;
-  let endSubscription = null;
-  let discardBirthMessages = mod2.meta.newCharacter;
-  let input = null;
-  let facts = NO_FACTS;
-  let blows = [];
-  let spells = [];
-  let magic = null;
-  let frame = null;
-  let identities = /* @__PURE__ */ new Map();
-  const objects = {
-    lookupKind: (tval, sval) => {
-      const activation = activations.kind(tval, sval);
-      const price = facts.kinds.get(`${String(tval)}:${String(sval)}`);
-      return activation === null && price === void 0 ? null : { activation, ...price === void 0 ? {} : { cost: price.cost, aware: price.aware } };
-    },
-    findEgo: (name) => ({ activation: activations.ego(name) }),
-    findArtifact: (name) => ({ activation: activations.artifact(name) })
-  };
-  return {
-    hasTruth: truth !== null,
-    async prime(onRunEnd) {
-      const engine = mod2.engine;
-      if (engine === void 0) throw new Error("the game gave the Borg no engine, so it cannot bind the engine's constants");
-      bindCore(engine.core);
-      if (!coreIsBound()) throw new Error("the Borg could not take the engine from the engine domain");
-      const [constants, floors, traps, costs, actions, messages] = await Promise.all([gameConstants(mod2), gradeFloors(mod2), trapKinds(mod2), kindCosts(mod2), blowActions(mod2), spellMessages(mod2)]);
-      statics = { constants, floors, trapKinds: traps, kindCosts: costs };
-      blows = actions;
-      spells = messages;
-      magic = await magicRecords(mod2, engine.core.EFFECT_ENTRIES);
-      frame = await frameRecords(mod2);
-      identities = await monsterIdentities(mod2);
-      feed = await watchMessages(mod2);
-      if (onRunEnd) {
-        const result = await mod2.events.on("run-end", (event) => {
-          if (event.report?.outcome === "death") {
-            feed?.drain();
-            discardBirthMessages = true;
-          }
-          return onRunEnd(event);
-        });
-        if (result.ok) endSubscription = result.value;
-      }
-    },
-    async readWorld() {
-      if (statics === null) return null;
-      const world = await readWorld(mod2, { statics, races, activations, loadouts, truth, messages: feed ?? void 0 });
-      if (world !== null) {
-        facts = world.facts;
-        if (discardBirthMessages) {
-          discardBirthMessages = false;
-          feed?.drain();
-        }
-      }
-      return world;
-    },
-    setInput(next) {
-      input = next;
-    },
-    input: () => input,
-    loadoutsPending: () => loadouts.pending,
-    async settleLoadouts() {
-      if (statics === null) return 0;
-      return loadouts.settle(mod2, simulationView(statics.floors));
-    },
-    resolverInput() {
-      return {
-        raceRecord: (ridx) => races.get(ridx),
-        raceSymbol: (ridx) => identities.get(ridx)?.symbol,
-        raceBase: (ridx) => identities.get(ridx)?.base,
-        objects,
-        birthRandarts: () => facts.birthRandarts ?? null,
-        /* borg_think dispatches on the store screen, not the entrance grid (borg-think.c:324). */
-        shopnum: () => input?.phase === "store" ? facts.shopnum : null,
-        kindCost: (tval, sval) => facts.kinds.get(`${String(tval)}:${String(sval)}`) ?? null,
-        blowMethods: blows.map((message) => ({ messages: [message] })),
-        monsterSpells: spells,
-        ...magic,
-        ...frame ? { frame } : {}
-      };
-    },
-    async dispose() {
-      const stop = feed?.stop().catch(unit);
-      feed = null;
-      const off = endSubscription === null ? void 0 : mod2.events.off(endSubscription).catch(unit);
-      endSubscription = null;
-      await Promise.all([stop, off]);
-    }
   };
 }
 
@@ -19587,9 +19768,12 @@ async function begin(mod2) {
     if (report?.outcome !== "death" || rollingOn || made !== bridge || !mod2.manage?.saves) return;
     rollingOn = true;
     try {
+      const { mode } = await readBirthPreferences(mod2.store.prefs);
       const input = await mod2.view.input();
-      if (made !== bridge || !input.ok || input.value.driver.kind !== "controller" || input.value.driver.owner !== mod2.meta.id) return;
-      const result = await mod2.manage.saves.create({ resumeAutoplayer: true });
+      if (made !== bridge || !input.ok || input.value.phase !== "dead" || input.value.driver.kind !== "controller" || input.value.driver.owner !== mod2.meta.id) return;
+      const result = await mod2.manage.saves.create(
+        mode === "manual" ? void 0 : mode === "repeat" ? { like: report.birth, resumeAutoplayer: true } : { resumeAutoplayer: true }
+      );
       if (!result.ok) mod2.meta.log(`the Borg could not start the next character: ${result.message}`);
     } catch (error) {
       mod2.meta.log(`the Borg could not start the next character: ${error instanceof Error ? error.message : String(error)}`);
@@ -19607,6 +19791,7 @@ async function begin(mod2) {
     },
     installMemory(mod2.store.install)
   );
+  registerBirthSettings(mod2);
   mod2.meta.log(
     made.hasTruth ? "the Borg has the keyboard, with danger vision over the monsters the character perceives, activation identity, the in-shop signal and loadout evaluation" : "the Borg has the keyboard, but the game gave it no truth domain: it plays from the known world only, with monster hit points read from health bands"
   );
@@ -19628,21 +19813,13 @@ async function begin(mod2) {
   }) };
 }
 var definition = {
-  api: ">=2.6.0 <3.0.0",
+  api: ">=2.9.0 <3.0.0",
   onDeath: "end",
   birth(mod2) {
     if (!mod2.meta.controllerArmed) return void 0;
     return {
-      show(session) {
-        const { races, classes, namePinned } = session.catalogue();
-        if (races.length === 0 || classes.length === 0) return false;
-        if (!namePinned && !session.randomName().ok) return false;
-        let seed = 0;
-        for (const char of session.draft().name) seed = Math.imul(seed, 31) + char.charCodeAt(0);
-        const rng = makeBorgRng(seed >>> 0);
-        const race = races[rng.randint0(races.length)];
-        const cls = classes[rng.randint0(classes.length)];
-        return session.chooseRace(race.name).ok && session.chooseClass(cls.name).ok && session.usePointBuy().ok && session.accept().ok;
+      async show(session) {
+        return presentBirth(session, await readBirthPreferences(mod2.store.prefs));
       }
     };
   },

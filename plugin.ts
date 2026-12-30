@@ -51,10 +51,11 @@
  */
 
 import type { Api2ControllerContext, Api2InputState, Api2ModDefinition, Api2RunEndEvent, ModApi2 } from "@rpgm-tools/neo-angband-mod-sdk";
+import { presentBirth, readBirthPreferences } from "./birth-mode.js";
+import { registerBirthSettings } from "./birth-settings.js";
 import { installMemory, registerBorgTitle } from "./title.js";
 import { NOSCORE_BORG } from "./src/activate.js";
 import { createBorg } from "./src/controller.js";
-import { makeBorgRng } from "./src/rng.js";
 import { makeCoreResolvers } from "./src/resolvers.js";
 import { defaultCfg, setBuffTimerSafetyNet, type BorgCfg } from "./src/trait/config.js";
 import { createBridge, type Bridge } from "./src/api2/host.js";
@@ -219,9 +220,15 @@ async function begin(mod: ModApi2): Promise<Running | null> {
     if (report?.outcome !== "death" || rollingOn || made !== bridge || !mod.manage?.saves) return;
     rollingOn = true;
     try {
+      const { mode } = await readBirthPreferences(mod.store.prefs);
       const input = await mod.view.input();
-      if (made !== bridge || !input.ok || input.value.driver.kind !== "controller" || input.value.driver.owner !== mod.meta.id) return;
-      const result = await mod.manage.saves.create({ resumeAutoplayer: true });
+      if (made !== bridge || !input.ok || input.value.phase !== "dead"
+        || input.value.driver.kind !== "controller" || input.value.driver.owner !== mod.meta.id) return;
+      const result = await mod.manage.saves.create(
+        mode === "manual" ? undefined
+          : mode === "repeat" ? { like: report.birth, resumeAutoplayer: true }
+          : { resumeAutoplayer: true },
+      );
       if (!result.ok) mod.meta.log(`the Borg could not start the next character: ${result.message}`);
     } catch (error) {
       mod.meta.log(`the Borg could not start the next character: ${error instanceof Error ? error.message : String(error)}`);
@@ -242,6 +249,7 @@ async function begin(mod: ModApi2): Promise<Running | null> {
     },
     installMemory(mod.store.install),
   );
+  registerBirthSettings(mod);
   mod.meta.log(
     made.hasTruth
       ? "the Borg has the keyboard, with danger vision over the monsters the character perceives, activation identity, the in-shop signal and loadout evaluation"
@@ -262,24 +270,14 @@ async function begin(mod: ModApi2): Promise<Running | null> {
 }
 
 const definition: Api2ModDefinition = {
-  api: ">=2.6.0 <3.0.0",
+  api: ">=2.9.0 <3.0.0",
   onDeath: "end",
 
   birth(mod) {
     if (!mod.meta.controllerArmed) return undefined;
     return {
-      show(session) {
-        const { races, classes, namePinned } = session.catalogue();
-        if (races.length === 0 || classes.length === 0) return false;
-        // borg_reincarnate_start (d5c093374) uses the ordinary roller and name generator.
-        if (!namePinned && !session.randomName().ok) return false;
-        let seed = 0;
-        for (const char of session.draft().name) seed = Math.imul(seed, 31) + char.charCodeAt(0);
-        const rng = makeBorgRng(seed >>> 0);
-        const race = races[rng.randint0(races.length)]!;
-        const cls = classes[rng.randint0(classes.length)]!;
-        return session.chooseRace(race.name).ok && session.chooseClass(cls.name).ok
-          && session.usePointBuy().ok && session.accept().ok;
+      async show(session) {
+        return presentBirth(session, await readBirthPreferences(mod.store.prefs));
       },
     };
   },
