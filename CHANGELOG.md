@@ -20,6 +20,8 @@ were not retagged.
 
 ## [Unreleased]
 
+## 1.4.0-beta.9 - 2026-12-30
+
 ### Fixed
 
 - [Visible] [Compatibility] **The Borg stops evaluating escape options once one succeeds, matching C Angband.** Previously, a later Dimension Door check could change the target coordinates after the Borg had already chosen a different escape.
