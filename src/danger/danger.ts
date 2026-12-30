@@ -209,8 +209,7 @@ export function borgDangerPhysical(
         z = dDice * dSide;
         power = 10;
         if (trait(world, BI.RCOLD)) z = div(z + 2, 3);
-        /* upstream reads res_acid here (preserved verbatim) */
-        if (temp.resAcid) z = div(z + 2, 3);
+        if (temp.resCold) z = div(z + 2, 3);
         z = z * 2;
         if (pfe && !attacking) z = div(z, 2);
         break;
@@ -280,8 +279,7 @@ export function borgDangerPhysical(
         if (g.spellLegal(BORG_SPELL.REVITALIZE)) break;
         if (g.spellLegal(BORG_SPELL.UNHOLY_REPRIEVE)) break;
         z += 150;
-        /* upstream checks CSTR here (preserved verbatim) */
-        if (trait(world, BI.CSTR) < 8) z += 100;
+        if (trait(world, BI.CCON) < 8) z += 100;
         if (pfe && !attacking) z = div(z, 2);
         break;
 

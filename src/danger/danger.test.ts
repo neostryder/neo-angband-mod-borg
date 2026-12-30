@@ -88,6 +88,29 @@ describe("borgDangerPhysical (borg-danger.c:63)", () => {
     expect(borgDangerPhysical(ctx.world, g, f, true)).toBe(206);
   });
 
+  it("uses temporary cold resistance for a cold blow", () => {
+    const { world } = makeCtx();
+    const danger = getDangerGlobals(world);
+    const monster = facts({ blows: [{ dice: 3, sides: 6, effect: MONBLOW.COLD }] });
+
+    world.self.temp.resAcid = true;
+    expect(borgDangerPhysical(world, danger, monster, true)).toBe(36);
+    world.self.temp.resAcid = false;
+    world.self.temp.resCold = true;
+    expect(borgDangerPhysical(world, danger, monster, true)).toBe(12);
+  });
+
+  it("weighs constitution drain against current constitution", () => {
+    const { world } = makeCtx({}, { CCON: 7, CSTR: 8 });
+    const danger = getDangerGlobals(world);
+    const monster = facts({ blows: [{ dice: 1, sides: 1, effect: MONBLOW.LOSE_CON }] });
+
+    expect(borgDangerPhysical(world, danger, monster, true)).toBe(251);
+    world.self.trait[BI.CCON] = 8;
+    world.self.trait[BI.CSTR] = 7;
+    expect(borgDangerPhysical(world, danger, monster, true)).toBe(151);
+  });
+
   it("sums multiple blows (HURT 1d4 + FIRE 3d6 = 40)", () => {
     const ctx = makeCtx();
     const g = getDangerGlobals(ctx.world);

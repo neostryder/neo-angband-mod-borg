@@ -2347,7 +2347,7 @@ function borgDangerPhysical(world, g, facts, fullDamage) {
         z = dDice * dSide;
         power = 10;
         if (trait2(world, 70 /* RCOLD */)) z = div(z + 2, 3);
-        if (temp.resAcid) z = div(z + 2, 3);
+        if (temp.resCold) z = div(z + 2, 3);
         z = z * 2;
         if (pfe && !attacking) z = div(z, 2);
         break;
@@ -2410,7 +2410,7 @@ function borgDangerPhysical(world, g, facts, fullDamage) {
         if (g.spellLegal(BORG_SPELL.REVITALIZE)) break;
         if (g.spellLegal(BORG_SPELL.UNHOLY_REPRIEVE)) break;
         z += 150;
-        if (trait2(world, 10 /* CSTR */) < 8) z += 100;
+        if (trait2(world, 14 /* CCON */) < 8) z += 100;
         if (pfe && !attacking) z = div(z, 2);
         break;
       case 18 /* LOSE_INT */:
