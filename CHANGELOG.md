@@ -20,6 +20,10 @@ were not retagged.
 
 ## [Unreleased]
 
+### Removed
+
+- [Visible] [UI] **The Borg birth menu is gone from the title screen.** The four-mode policy that came with it in beta.7 is also removed. When the Borg dies, it continues with a fresh character using default point buy and a random race and class, as it did before the menu was added.
+
 ## 1.4.0-beta.7 - 2026-12-30
 
 ### Added

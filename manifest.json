@@ -5,11 +5,11 @@
     "id": "borg",
     "name": "Borg",
     "version": "1.4.0-beta.7",
-    "api": ">=2.9.0 <3.0.0",
+    "api": ">=2.6.0 <3.0.0",
     "runtime": "in-process",
     "engine": {
       "range": ">=1.23.0-beta.7",
-      "because": "Borg needs mod API 2.9.0 from Neo Angband 1.23.0-beta.7 to use your saved birth preferences before it creates the next character."
+      "because": "Neo Angband 1.23.0-beta.7 supports consent for continuation during one uninterrupted run."
     },
     "dependencies": {
       "required": {
