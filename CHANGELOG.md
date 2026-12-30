@@ -22,6 +22,7 @@ were not retagged.
 
 ### Fixed
 
+- [Visible] [Compatibility] **The Borg stops evaluating escape options once one succeeds, matching C Angband.** Previously, a later Dimension Door check could change the target coordinates after the Borg had already chosen a different escape.
 - [Visible] [Balance] **A stalled Borg tries reusable escape methods first and saves Phase Door scrolls until it has more than 10,000 gold.** Repeated stalls on shallow levels now count as a reason to leave.
 - [Visible] [Balance] **Borg now judges Crush by monsters' current hit points.** It ignores melee and ranged danger from visible monsters the spell would kill, and still counts danger from those it cannot kill.
 
