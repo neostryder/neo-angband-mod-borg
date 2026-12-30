@@ -9,6 +9,7 @@
 import { describe, expect, it } from "vitest";
 import { FEAT } from "@rpgm-tools/neo-angband-core";
 import { createBorg } from "./controller.js";
+import { getFightState } from "./fight/state.js";
 import { makeScenarioView, makeFakeActions } from "./harness.js";
 
 describe("borg_think dispatch", () => {
@@ -66,9 +67,15 @@ describe("ladder priorities", () => {
     const { world, controller } = createBorg();
     controller(makeScenarioView({ player: { depth: 2 } }), makeFakeActions());
     expect(world.self.timeThisPanel).toBeGreaterThanOrEqual(1);
+    const started = getFightState(world).began;
+    expect(started).toBe(world.clock);
+    world.clock = 26000;
+    controller(makeScenarioView({ player: { depth: 2 } }), makeFakeActions());
+    expect(getFightState(world).began).toBe(started);
     // Descending to a new depth resets the panel clock and the "began" marker.
     controller(makeScenarioView({ player: { depth: 3 } }), makeFakeActions());
     expect(world.facts.depth).toBe(3);
+    expect(getFightState(world).began).toBe(world.clock);
   });
 
   it("takes a down staircase it is standing on when fleeing the level", () => {

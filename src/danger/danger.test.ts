@@ -24,6 +24,7 @@ import {
 } from "./danger.js";
 import { getDangerGlobals, getFearCaches } from "./state.js";
 import { borgFearRegional } from "./fear.js";
+import { getFightState } from "../fight/state.js";
 
 /** Build a seeded BorgContext, applying trait overrides after perceive. */
 function makeCtx(
@@ -204,6 +205,13 @@ describe("borgDangerOneKill (borg-danger.c:2288)", () => {
     );
     getDangerGlobals(ctx.world).resolveFacts = () =>
       facts({ blows: [{ dice: 1, sides: 4, effect: MONBLOW.HURT }] });
+    expect(borgDangerOneKill(ctx, 12, 20, 1, 1, true, true)).toBe(4);
+    ctx.world.clock = 30000;
+    getFightState(ctx.world).began = 29999;
+    expect(borgDangerOneKill(ctx, 12, 20, 1, 1, true, true)).toBe(4);
+    ctx.world.clock = 55000;
+    expect(borgDangerOneKill(ctx, 12, 20, 1, 1, true, true)).toBe(0);
+    getFightState(ctx.world).began = ctx.world.clock;
     expect(borgDangerOneKill(ctx, 12, 20, 1, 1, true, true)).toBe(4);
   });
 
