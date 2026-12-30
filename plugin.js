@@ -3288,7 +3288,7 @@ function borgDangerOneKill(ctx, y, x, c, i, average, fullDamage) {
     }
   }
   if (g.crushSpell) {
-    if (div(kill.power * (100 - kill.injury), 100) < clevel * 4) {
+    if (kill.power < clevel * 4) {
       const ag = world.map.inBounds(x9, y9) ? world.map.at(x9, y9) : null;
       if (ag && ag.info & BORG_VIEW && borgCaveFloorGridForKill(ag.feat)) v1 = 0;
     }
@@ -3376,9 +3376,9 @@ function borgDangerOneKill(ctx, y, x, c, i, average, fullDamage) {
     }
   }
   if (g.crushSpell) {
-    if (div(kill.power * (100 - kill.injury), 100) < clevel * 4) {
+    if (kill.power < clevel * 4) {
       const ag = world.map.inBounds(x9, y9) ? world.map.at(x9, y9) : null;
-      if (ag && ag.info & BORG_VIEW && borgCaveFloorGridForKill(ag.feat)) v1 = 0;
+      if (ag && ag.info & BORG_VIEW && borgCaveFloorGridForKill(ag.feat)) v2 = 0;
     }
   }
   if (g.sleepSpell) v2 = div(v2, d + 2);
@@ -17279,8 +17279,12 @@ function borgThinkDungeon(ctx, session) {
   }
   self.timesTwitch += 1;
   if (self.timesTwitch < 3 && borgAllowTeleport(ctx)) {
-    const cmd = borgSpell(ctx, 3 /* PHASE_DOOR */) ?? borgActivateItem(ctx, "act_tele_phase", itemDeps) ?? borgReadScroll(ctx, SVAL.scroll.phase_door, itemDeps) ?? borgDimensionDoor(ctx, 90) ?? borgSpell(ctx, 14 /* TELEPORT_SELF */) ?? borgSpell(ctx, 69 /* PORTAL */) ?? borgShadowShift(ctx, 90);
+    const cmd = borgSpell(ctx, 3 /* PHASE_DOOR */) ?? borgActivateItem(ctx, "act_tele_phase", itemDeps) ?? borgDimensionDoor(ctx, 90) ?? borgSpell(ctx, 14 /* TELEPORT_SELF */) ?? borgSpell(ctx, 69 /* PORTAL */) ?? borgShadowShift(ctx, 90);
     if (cmd) return cmd;
+    if (T(ctx, 45 /* GOLD */) > 1e4) {
+      const phase = borgReadScroll(ctx, SVAL.scroll.phase_door, itemDeps);
+      if (phase) return phase;
+    }
   }
   self.noRetreat = 10;
   if (dg.avoidance < T(ctx, 28 /* MAXHP */) * 4) {
@@ -17359,6 +17363,11 @@ function borgThinkDungeonBrave(ctx, session) {
   {
     const cmd = borgLightBeam(ctx, buildItemDeps(session));
     if (cmd) return cmd;
+  }
+  if (T(ctx, 35 /* CLEVEL */) < 5 && self.timesTwitch > 3) {
+    self.stairMore = true;
+    self.stairLess = true;
+    if (!g.leaving && !g.fleeing) g.leaving = true;
   }
   if (standingFeat(ctx) === FEAT.MORE) return ctx.act.descend();
   if (g.less) {

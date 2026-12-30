@@ -8,7 +8,7 @@ import { borgNotice, BI, borgPrepared, borgRestock, resetBorgCfg, setBorgCfg } f
 import { makeBorgRng } from "./rng.js";
 import { makeCoreResolvers } from "./resolvers.js";
 import { buildThinkSession, primeSession, installThinkSession, getThinkSession } from "./think-session.js";
-import { borgLeaveLevel, borgThinkDungeon, borgThinkDungeonLight } from "./think-ladder.js";
+import { borgLeaveLevel, borgThinkDungeon, borgThinkDungeonBrave, borgThinkDungeonLight } from "./think-ladder.js";
 import { getFightState, borgRecall, borgCaution } from "./fight/index.js";
 import { createBorg } from "./controller.js";
 import { SVAL, TV } from "./item/index.js";
@@ -88,6 +88,35 @@ function scenario(options: {
     leave: (bored = false) => borgLeaveLevel(ctx, session, bored),
     think: () => borgThinkDungeon(ctx, session), caution: () => borgCaution(ctx, session.flow.state) };
 }
+
+describe("stalled dungeon turns", () => {
+  it.each([
+    [4, 4, true], [4, 3, false], [5, 4, false],
+  ] as const)("leaving at level %i after %i stalls", (level, stalls, leaving) => {
+    const s = scenario({ player: { level, maxLevel: level }, inventory: [], stairs: false });
+    s.world.self.timesTwitch = stalls;
+
+    borgThinkDungeonBrave(s.ctx, s.session);
+
+    expect(s.world.self.goal.leaving).toBe(leaving);
+  });
+
+  it.each([10000, 10001])("stall with %i gold", (gold) => {
+    const phase = item({ handle: 12, tval: TV.SCROLL, sval: SVAL.scroll.phase_door!, number: 5, value: 15 });
+    const rations = item({ handle: 11, tval: TV.FOOD, sval: SVAL.food.ration!, number: 10, value: 10 });
+    const s = scenario({ player: { gold }, inventory: [phase, rations], stairs: false, withLantern: true });
+    const { grid } = s.ctx.view.player();
+    for (let y = grid.y - 1; y <= grid.y + 1; y++) {
+      for (let x = grid.x - 1; x <= grid.x + 1; x++) s.world.map.at(x, y).feat = FEAT.PERM;
+    }
+    s.world.map.at(grid.x, grid.y).feat = FEAT.FLOOR;
+
+    const command = s.think();
+
+    expect(s.world.self.timesTwitch, JSON.stringify(command)).toBeGreaterThan(0);
+    expect(command?.code === "read").toBe(gold > 10000);
+  });
+});
 
 describe("town recall decisions", () => {
   it("crawls rather than recalling to an unstocked depth 100", () => {

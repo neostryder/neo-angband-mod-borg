@@ -20,6 +20,11 @@ were not retagged.
 
 ## [Unreleased]
 
+### Fixed
+
+- [Visible] [Balance] **A stalled Borg tries reusable escape methods first and saves Phase Door scrolls until it has more than 10,000 gold.** Repeated stalls on shallow levels now count as a reason to leave.
+- [Visible] [Balance] **Borg now judges Crush by monsters' current hit points.** It ignores melee and ranged danger from visible monsters the spell would kill, and still counts danger from those it cannot kill.
+
 ## 1.4.0-beta.8 - 2026-12-30
 
 ### Removed
