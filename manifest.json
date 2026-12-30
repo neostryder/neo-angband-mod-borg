@@ -4,7 +4,7 @@
   "data": {
     "id": "borg",
     "name": "Borg",
-    "version": "1.4.0-beta.7",
+    "version": "1.4.0-beta.8",
     "api": ">=2.6.0 <3.0.0",
     "runtime": "in-process",
     "engine": {
