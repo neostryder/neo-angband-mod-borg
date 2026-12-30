@@ -1363,12 +1363,15 @@ export function borgThinkDungeon(
     const cmd =
       borgSpell(ctx, Spell.PHASE_DOOR) ??
       borgActivateItem(ctx, "act_tele_phase", itemDeps) ??
-      borgReadScroll(ctx, SVAL.scroll.phase_door!, itemDeps) ??
       borgDimensionDoor(ctx, 90) ??
       borgSpell(ctx, Spell.TELEPORT_SELF) ??
       borgSpell(ctx, Spell.PORTAL) ??
       borgShadowShift(ctx, 90);
     if (cmd) return cmd;
+    if (T(ctx, BI.GOLD) > 10_000) {
+      const phase = borgReadScroll(ctx, SVAL.scroll.phase_door!, itemDeps);
+      if (phase) return phase;
+    }
   }
 
   self.noRetreat = 10;
@@ -1488,6 +1491,12 @@ export function borgThinkDungeonBrave(
   {
     const cmd = borgLightBeam(ctx, buildItemDeps(session));
     if (cmd) return cmd;
+  }
+
+  if (T(ctx, BI.CLEVEL) < 5 && self.timesTwitch > 3) {
+    self.stairMore = true;
+    self.stairLess = true;
+    if (!g.leaving && !g.fleeing) g.leaving = true;
   }
 
   /* Take down stairs if standing on them (:952). */

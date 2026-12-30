@@ -1413,7 +1413,7 @@ export function borgDangerOneKill(
     }
   }
   if (g.crushSpell) {
-    if (div(kill.power * (100 - kill.injury), 100) < clevel * 4) {
+    if (kill.power < clevel * 4) {
       const ag = world.map.inBounds(x9, y9) ? world.map.at(x9, y9) : null;
       if (ag && ag.info & BORG_VIEW && borgCaveFloorGridForKill(ag.feat)) v1 = 0;
     }
@@ -1556,9 +1556,9 @@ export function borgDangerOneKill(
   }
 
   if (g.crushSpell) {
-    if (div(kill.power * (100 - kill.injury), 100) < clevel * 4) {
+    if (kill.power < clevel * 4) {
       const ag = world.map.inBounds(x9, y9) ? world.map.at(x9, y9) : null;
-      if (ag && ag.info & BORG_VIEW && borgCaveFloorGridForKill(ag.feat)) v1 = 0;
+      if (ag && ag.info & BORG_VIEW && borgCaveFloorGridForKill(ag.feat)) v2 = 0;
     }
   }
 

@@ -25,6 +25,7 @@ import {
 import { getDangerGlobals, getFearCaches } from "./state.js";
 import { borgFearRegional } from "./fear.js";
 import { getFightState } from "../fight/state.js";
+import { BORG_VIEW } from "../world/grid.js";
 
 /** Build a seeded BorgContext, applying trait overrides after perceive. */
 function makeCtx(
@@ -236,6 +237,44 @@ describe("borgDangerOneKill (borg-danger.c:2288)", () => {
     expect(borgDangerOneKill(ctx, 12, 20, 1, 1, true, true)).toBe(0);
     getFightState(ctx.world).began = ctx.world.clock;
     expect(borgDangerOneKill(ctx, 12, 20, 1, 1, true, true)).toBe(4);
+  });
+
+  it.each([
+    { hp: 7, visible: true, expected: 0 },
+    { hp: 8, visible: true, expected: 4 },
+    { hp: 10, visible: true, expected: 4 },
+    { hp: 7, visible: false, expected: 4 },
+  ])("CRUSH damage threshold: $hp HP, visible $visible", ({ hp, visible, expected }) => {
+    const ctx = makeCtx(
+      { monsters: [{ grid: { x: 21, y: 12 }, speed: 110, hp, maxHp: 20 }] },
+      { CLEVEL: 2, SPEED: 110 },
+    );
+    const globals = getDangerGlobals(ctx.world);
+    const grid = ctx.world.map.at(21, 12);
+    grid.info = visible ? grid.info | BORG_VIEW : grid.info & ~BORG_VIEW;
+    globals.resolveFacts = () => facts({ blows: [{ dice: 1, sides: 4, effect: MONBLOW.HURT }] });
+    expect(borgDangerOneKill(ctx, 12, 20, 1, 1, true, true)).toBe(4);
+
+    globals.crushSpell = true;
+    expect(borgDangerOneKill(ctx, 12, 20, 1, 1, true, true)).toBe(expected);
+  });
+
+  it("CRUSH ranged danger", () => {
+    const ctx = makeCtx(
+      { monsters: [{ grid: { x: 23, y: 12 }, speed: 110, hp: 7, maxHp: 20 }] },
+      { CLEVEL: 2, SPEED: 110 },
+    );
+    const globals = getDangerGlobals(ctx.world);
+    ctx.world.map.at(23, 12).info |= BORG_VIEW;
+    globals.resolveFacts = () => facts({
+      flags: new Set(["NEVER_MOVE"]),
+      freqSpell: 100,
+      spells: [RSF.BR_FIRE],
+    });
+    expect(borgDangerOneKill(ctx, 12, 20, 1, 1, true, true)).toBeGreaterThan(0);
+
+    globals.crushSpell = true;
+    expect(borgDangerOneKill(ctx, 12, 20, 1, 1, true, true)).toBe(0);
   });
 
   it("monster beyond distance 20 contributes 0", () => {
