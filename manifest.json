@@ -45,6 +45,24 @@
     "author": "neostryder",
     "license": "GPL-2.0-only",
     "repository": "https://github.com/neostryder/neo-angband-mod-borg",
+    "payload": {
+      "files": [
+        "manifest.json",
+        "plugin.js",
+        "README.md",
+        "LICENSE.md",
+        "CHANGELOG.md",
+        "SETTINGS.md",
+        "TERMS.md",
+        "SECURITY.md",
+        "CODE_OF_CONDUCT.md",
+        "AI_USAGE_POLICY.md",
+        "PLANNED.md",
+        "docs/API2-MIGRATION.md",
+        "docs/README.md",
+        "docs/img/borg-autoplay.jpg"
+      ]
+    },
     "shape": "plugin",
     "facets": [
       "plugin"
