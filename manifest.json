@@ -4,12 +4,12 @@
   "data": {
     "id": "borg",
     "name": "Borg",
-    "version": "1.4.0-beta.6",
+    "version": "1.4.0-beta.7",
     "api": ">=2.9.0 <3.0.0",
     "runtime": "in-process",
     "engine": {
-      "range": ">=1.23.0-beta.6",
-      "because": "The first Neo Angband release with mod API 2.1.0, so the Borg learns which uniques are dead, whether a chest's trap is known, a stable ID for each item, and how long each timed effect has left."
+      "range": ">=1.23.0-beta.7",
+      "because": "Borg needs mod API 2.9.0 from Neo Angband 1.23.0-beta.7 to use your saved birth preferences before it creates the next character."
     },
     "dependencies": {
       "required": {

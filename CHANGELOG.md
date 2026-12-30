@@ -20,13 +20,15 @@ were not retagged.
 
 ## [Unreleased]
 
+## 1.4.0-beta.7 - 2026-12-30
+
 ### Added
 
 - [Visible] [UI] Borg birth settings on the title screen let you choose manual birth, repeat the previous build, roll randomly, or combine allowed races, allowed classes, stat minimums, and birth options. The selection is saved per profile.
 
 ### Changed
 
-- [Visible] [Compatibility] The mod now requires Neo Angband 1.23.0-beta.6 or later.
+- [Visible] [Compatibility] Borg now requires Neo Angband 1.23.0-beta.7 or later, the version that ships mod API 2.9.0, for configurable birth.
 
 ### Fixed
 
