@@ -26,6 +26,10 @@ were not retagged.
 
 - [Visible] [UI] **The Borg birth menu is gone from the title screen.** The four-mode policy that came with it in beta.7 is also removed. When the Borg dies, it continues with a fresh character using default point buy and a random race and class, as it did before the menu was added.
 
+### Fixed
+
+- [Visible] The borg now checks temporary cold resistance when judging cold melee attacks and uses Constitution instead of Strength when judging the added danger of constitution drain below 8.
+
 ## 1.4.0-beta.7 - 2026-12-30
 
 ### Added
