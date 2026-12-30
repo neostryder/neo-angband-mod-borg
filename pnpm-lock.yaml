@@ -167,14 +167,14 @@ importers:
   .:
     devDependencies:
       '@rpgm-tools/neo-angband-content':
-        specifier: 1.23.0-beta.5
-        version: 1.23.0-beta.5
+        specifier: 1.23.0-beta.6
+        version: 1.23.0-beta.6
       '@rpgm-tools/neo-angband-core':
-        specifier: 1.23.0-beta.5
-        version: 1.23.0-beta.5
+        specifier: 1.23.0-beta.6
+        version: 1.23.0-beta.6
       '@rpgm-tools/neo-angband-mod-sdk':
-        specifier: 1.23.0-beta.5
-        version: 1.23.0-beta.5
+        specifier: 1.23.0-beta.6
+        version: 1.23.0-beta.6
       '@types/node':
         specifier: ^26.6.12
         version: 26.6.12
@@ -466,16 +466,16 @@ packages:
   '@rolldown/pluginutils@1.0.1':
     resolution: {integrity: sha512-2j9bGt5Jh8hj+vPtgzPtl72j0yRxHAyumoo6TNfAjsLB04UtpSvPbPcDcBMxz7n+9CYB0c1GxQFxYRg2jimqGw==}
 
-  '@rpgm-tools/neo-angband-content@1.23.0-beta.5':
-    resolution: {integrity: sha512-ePecdj4nUS0/G4kvMy47FEY4/w+VmSlwzhWAciKtouwkcRSaL00yxqWhfgCoz8Scr1Ze2H9oVRcLjpFqkkluOw==}
+  '@rpgm-tools/neo-angband-content@1.23.0-beta.6':
+    resolution: {integrity: sha512-89WZ+80Hy6GXJJVzqU3otm4tuKrMgYQVvkq3jPEzuVJTCMFJ/ukjQfq2WIeuUl9q8paX5A803oLeO7qUEmA2dA==}
     engines: {node: '>=26'}
 
-  '@rpgm-tools/neo-angband-core@1.23.0-beta.5':
-    resolution: {integrity: sha512-Yfjw/2R4MPVcaBSQAbGIA2x7HEwF1DOl5WPrAo0X0lVoNmuLZ4VJmN7h6Xj3Wihwezho6QDK83glKzXL3QkaCg==}
+  '@rpgm-tools/neo-angband-core@1.23.0-beta.6':
+    resolution: {integrity: sha512-bizY31nqF46RvxVywyX21BG89VPhMpVWsJwBlRyrPS2bsKSADtGcC/a7cm60+N5tGM+8dq2a2XS+EkCEAlbMlA==}
     engines: {node: '>=26'}
 
-  '@rpgm-tools/neo-angband-mod-sdk@1.23.0-beta.5':
-    resolution: {integrity: sha512-xlEKgltySf7Ill+dObYe06ycw9JHSJ61nSTIskO3f59HsYayBzXCFylBg6ysGYLpuKpYqMf27sdeb4sCFXoPsg==}
+  '@rpgm-tools/neo-angband-mod-sdk@1.23.0-beta.6':
+    resolution: {integrity: sha512-g5WZxC6IhVH4OjYY4LXzD8RgHDaGHu/h+xejb+C2bWLGv0K/N+ES0z8STHr7NM6/NYo/Wkt/1ssxWJw9KtP0fw==}
     engines: {node: '>=26'}
     hasBin: true
 
@@ -1053,13 +1053,13 @@ snapshots:
 
   '@rolldown/pluginutils@1.0.1': {}
 
-  '@rpgm-tools/neo-angband-content@1.23.0-beta.5': {}
+  '@rpgm-tools/neo-angband-content@1.23.0-beta.6': {}
 
-  '@rpgm-tools/neo-angband-core@1.23.0-beta.5':
+  '@rpgm-tools/neo-angband-core@1.23.0-beta.6':
     dependencies:
-      '@rpgm-tools/neo-angband-mod-sdk': 1.23.0-beta.5
+      '@rpgm-tools/neo-angband-mod-sdk': 1.23.0-beta.6
 
-  '@rpgm-tools/neo-angband-mod-sdk@1.23.0-beta.5':
+  '@rpgm-tools/neo-angband-mod-sdk@1.23.0-beta.6':
     dependencies:
       acorn: 8.19.0
 
