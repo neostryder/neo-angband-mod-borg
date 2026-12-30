@@ -23,16 +23,12 @@ import type { BorgContext } from "./context.js";
 import { BI } from "./trait/index.js";
 import { getFightState } from "./fight/index.js";
 import { getDangerGlobals } from "./danger/index.js";
+import { getThinkSession } from "./think-session.js";
 import { CLASS_MAGE, CLASS_PRIEST } from "./trait/index.js";
 
 /** Case-insensitive prefix test (prefix_i in the C). */
 function prefixI(name: string, pfx: string): boolean {
   return name.toLowerCase().startsWith(pfx.toLowerCase());
-}
-
-/** Case-insensitive substring test (my_stristr in the C). */
-function stristr(name: string, needle: string): boolean {
-  return name.toLowerCase().includes(needle.toLowerCase());
 }
 
 /** The RSF_S_* summon spell-flag names that mark a monster as a summoner. */
@@ -73,6 +69,7 @@ export function borgNearMonsterType(ctx: BorgContext, dist: number): void {
   const t = w.self.trait;
   const fight = getFightState(w);
   const danger = getDangerGlobals(w);
+  const raceBase = getThinkSession(w).resolvers.raceBase;
 
   /* reset the borg flags (borg-flow-kill.c:2696) */
   fight.fightingSummoner = false;
@@ -83,7 +80,7 @@ export function borgNearMonsterType(ctx: BorgContext, dist: number): void {
   /* Index the visible monsters by game m_idx for name/flag lookup. */
   const byId = new Map<
     number,
-    { race: string; raceFlags: string[]; spellFlags: string[] }
+    { race: string; raceFlags: string[]; spellFlags: string[]; knownSpellFlags: string[] }
   >();
   for (const m of ctx.view.monsters()) {
     if (!m.visible) continue;
@@ -91,6 +88,7 @@ export function borgNearMonsterType(ctx: BorgContext, dist: number): void {
       race: m.race,
       raceFlags: m.raceFlags,
       spellFlags: m.spellFlags,
+      knownSpellFlags: m.knownSpellFlags,
     });
   }
 
@@ -100,7 +98,12 @@ export function borgNearMonsterType(ctx: BorgContext, dist: number): void {
   const px = w.self.c.x;
   const py = w.self.c.y;
 
+  // borg_update (5cea6de0a) counts sleeping and awake breeders for both caution and the fear scan (446e6b26c).
   let breederCount = 0;
+  for (const [, kill] of w.kills.entries()) {
+    if (kill.isMultiplier) breederCount += 1;
+  }
+  w.facts.breederCount = breederCount;
   let morgoth = false;
 
   for (const [i, kill] of w.kills.entries()) {
@@ -110,93 +113,88 @@ export function borgNearMonsterType(ctx: BorgContext, dist: number): void {
     const rflags = info.raceFlags;
     const has = (f: string): boolean => rflags.includes(f);
 
-    /* Count breeders (borg-flow-kill.c:2716). */
-    if (has("MULTIPLY")) breederCount += 1;
-
     /*** Scary Guys (before the distance filter) ***/
-    /* borg_near_monster_type (borg-flow-kill.c:2727-2752) uses case-sensitive
-     * strstr; the four literals never match current lowercase town race names. */
-    if (clevel <= 5 && name.includes("Squint")) w.facts.scaryGuyOnLevel = true;
+    /* borg_init_monster_names and borg_near_monster_type (9091d71c2) identify specific races. */
+    if (clevel <= 5 && name === "squint-eyed rogue") w.facts.scaryGuyOnLevel = true;
     if (
       clevel <= 6 &&
       (cls === CLASS_MAGE || cls === CLASS_PRIEST) &&
-      name.includes("Squint")
+      name === "squint-eyed rogue"
     )
       w.facts.scaryGuyOnLevel = true;
     if (
       clevel <= 5 &&
-      (prefixI(name, "Grip") ||
-        prefixI(name, "Fang") ||
-        prefixI(name, "small kobold"))
+      (name === "Grip, Farmer Maggot's Dog" ||
+        name === "Fang, Farmer Maggot's Dog" ||
+        name === "small kobold")
     )
       w.facts.scaryGuyOnLevel = true;
     if (
       clevel <= 8 &&
-      (prefixI(name, "soldier") ||
-        prefixI(name, "cutpurse") ||
-        prefixI(name, "acolyte") ||
-        prefixI(name, "apprentice") ||
-        prefixI(name, "kobold") ||
-        prefixI(name, "jackal") ||
-        prefixI(name, "shrieker") ||
-        prefixI(name, "Farmer Maggot") ||
-        name.includes("Filthy street urchin") ||
-        name.includes("Battle-scarred veteran") ||
-        name.includes("Mean-looking mercenary"))
+      (name === "soldier" ||
+        name === "cutpurse" ||
+        name === "acolyte" ||
+        name === "apprentice" ||
+        name === "kobold" ||
+        name === "shrieker mushroom patch" ||
+        name === "Farmer Maggot" ||
+        name === "filthy street urchin" ||
+        name === "battle-scarred veteran" ||
+        name === "mean-looking mercenary")
     )
       w.facts.scaryGuyOnLevel = true;
     if (
       clevel <= 15 &&
-      (prefixI(name, "Bullroarer") ||
-        ((prefixI(name, "giant white mouse") ||
-          prefixI(name, "white worm mass") ||
-          prefixI(name, "green worm mass")) &&
+      (name === "Bullroarer the Hobbit" ||
+        ((name === "giant white mouse" ||
+          name === "white worm mass" ||
+          name === "green worm mass") &&
           breederCount >= clevel))
     )
       w.facts.scaryGuyOnLevel = true;
     if (
       clevel <= 20 &&
-      (prefixI(name, "cave spider") ||
-        prefixI(name, "red naga") ||
-        prefixI(name, "giant red frog") ||
-        prefixI(name, "radiation eye") ||
-        (prefixI(name, "yellow worm mass") && breederCount >= clevel))
+      (name === "cave spider" ||
+        name === "red naga" ||
+        name === "giant red frog" ||
+        name === "radiation eye" ||
+        (name === "yellow worm mass" && breederCount >= clevel))
     )
       w.facts.scaryGuyOnLevel = true;
     if (
       clevel < 45 &&
-      (prefixI(name, "gravity") ||
-        prefixI(name, "inertia") ||
-        prefixI(name, "ancient dragon") ||
-        prefixI(name, "Beorn") ||
-        prefixI(name, "dread"))
+      (name === "gravity hound" ||
+        name === "inertia hound" ||
+        prefixI(raceBase?.(kill.rIdx) ?? "", "ancient dragon") || // borg_near_monster_type (27e4ce3d7) uses the family.
+        name === "Beorn, the Shape-Changer" ||
+        name === "dread")
     )
       w.facts.scaryGuyOnLevel = true;
     /* Nether breath is bad (borg-flow-kill.c:2784). */
     if (
       !(t[BI.SRNTHR] ?? 0) &&
-      (prefixI(name, "Oss") ||
-        prefixI(name, "dracolich") ||
-        prefixI(name, "dracolisk"))
+      (name === "Oss\u00eb, Herald of Ulmo" ||
+        name === "dracolich" ||
+        name === "dracolisk")
     )
       w.facts.scaryGuyOnLevel = true;
     /* Blindness is really bad. */
     if (
       !(t[BI.SRBLIND] ?? 0) &&
-      ((prefixI(name, "light hound") && !(t[BI.SRLITE] ?? 0)) ||
-        (prefixI(name, "dark hound") && !(t[BI.SRDARK] ?? 0)))
+      ((name === "light hound" && !(t[BI.SRLITE] ?? 0)) ||
+        (name === "dark hound" && !(t[BI.SRDARK] ?? 0)))
     )
       w.facts.scaryGuyOnLevel = true;
     /* Chaos and Confusion are really bad. */
-    if (!(t[BI.SRKAOS] ?? 0) && !(t[BI.SRCONF] ?? 0) && stristr(name, "chaos"))
+    if (!(t[BI.SRKAOS] ?? 0) && !(t[BI.SRCONF] ?? 0) && info.knownSpellFlags.includes("BR_CHAO"))
       w.facts.scaryGuyOnLevel = true;
     if (
       !(t[BI.SRCONF] ?? 0) &&
-      (prefixI(name, "pukelman") || prefixI(name, "night mare"))
+      (name === "pukelman" || name === "night mare")
     )
       w.facts.scaryGuyOnLevel = true;
     /* Poison is really bad. */
-    if (!(t[BI.RPOIS] ?? 0) && prefixI(name, "drolem"))
+    if (!(t[BI.RPOIS] ?? 0) && name === "drolem")
       w.facts.scaryGuyOnLevel = true;
 
     /* Distance filter (borg-flow-kill.c:2812). */
@@ -211,7 +209,7 @@ export function borgNearMonsterType(ctx: BorgContext, dist: number): void {
       if (has("QUESTOR")) fight.fightingUnique += 10;
       fight.fightingUnique += 1;
       if (has("EVIL")) fight.fightingEvilUnique = true;
-      if (prefixI(name, "Morgoth")) {
+      if (kill.isMorgoth) {
         morgoth = true;
         w.lastMorgoth = w.clock;
       }

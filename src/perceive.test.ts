@@ -51,6 +51,46 @@ function makeCtx(scenario: Parameters<typeof makeScenarioView>[0]): {
 }
 
 describe("previous HP wiring", () => {
+  it("opens mapping and wizard-light cooldowns after a known wall changes", () => {
+    const world = new BorgWorld();
+    const memo = makePerceiveMemo();
+    const view = (feat: number) => makeScenarioView({ cells: { "9,9": { feat } } });
+    perceive(world, view(FEAT.GRANITE), memo);
+    world.self.whenWizardLight = world.self.whenDetectWalls = 100;
+    perceive(world, view(FEAT.FLOOR), memo);
+    expect(world.self.whenWizardLight).toBe(0);
+    expect(world.self.whenDetectWalls).toBe(0);
+  });
+
+  it("spreads regional fear to adjacent rows even far across the map", () => {
+    const borg = createBorg({ resolvers: { spellMessages: [{
+      index: 2, levels: [{ message: "", blindMessage: "Something casts a spell.", missMessage: "" }],
+    }] } });
+    const act = makeFakeActions();
+    const view = (hp: number, messages: string[] = []) => makeScenarioView({
+      width: 120, player: { grid: { x: 88, y: 22 }, depth: 3, hp, maxHp: 100 }, messages,
+    });
+    borg.controller(view(100), act);
+    borg.controller(view(70, ["Something casts a spell."]), act);
+    const fear = getFearCaches(borg.world).region2d;
+    expect(fear[3]![8]).toBe(30);
+    expect(fear[5]![8]).toBe(0);
+  });
+
+  it("clears adjacent regional fear when an unseen attacker appears", () => {
+    const world = new BorgWorld();
+    const memo = makePerceiveMemo();
+    const base = { width: 120, player: { grid: { x: 88, y: 22 }, depth: 3 } };
+    perceive(world, makeScenarioView(base), memo);
+    world.clock = 101;
+    world.self.temp.needSeeInvis = 55;
+    const fear = getFearCaches(world).region2d;
+    fear[3]![8] = fear[5]![8] = 30;
+    perceive(world, makeScenarioView({ ...base, monsters: [{ id: 7, grid: { x: 90, y: 22 } }] }), memo);
+    expect(fear[3]![8]).toBe(0);
+    expect(fear[5]![8]).toBe(30);
+  });
+
   it("saves HP after unseen spell messages and refreshes it for each update", () => {
     const { world, controller } = createBorg({ resolvers: { spellMessages: [{
       index: 2, levels: [{ message: "", blindMessage: "Something casts a spell.", missMessage: "" }],
@@ -415,6 +455,16 @@ describe("blocked-step and mis-alter messages (borg-messages.c:841-915)", () => 
 });
 
 describe("buff on/off messages (borg-messages.c:772-1025)", () => {
+  it("keeps sprint active when haste ends", () => {
+    const world = new BorgWorld();
+    const noOne = new Set<number>();
+    borgReactMessages(world, ["You start sprinting.", "You feel yourself slow down."], noOne);
+    expect(world.self.temp.fast).toBe(false);
+    expect(world.self.temp.sprint).toBe(true);
+    borgReactMessages(world, ["You suddenly stop sprinting."], noOne);
+    expect(world.self.temp.sprint).toBe(false);
+  });
+
   it("believes a buff active from its on-message, and gone from its own off-message", () => {
     const world = new BorgWorld();
     const noOne = new Set<number>();
@@ -522,21 +572,7 @@ describe("borg_near_monster_type facts", () => {
       "filthy street urchin",
       "battle-scarred veteran",
       "mean-looking mercenary",
-    ])("ignores the lowercase race name %s", (race) => {
-      const { ctx, world } = makeCtx({
-        player: { grid: { x: 5, y: 5 }, cls, level, depth: 0 },
-        monsters: [{ id: 4, grid: { x: 7, y: 5 }, race }],
-      });
-      borgNearMonsterType(ctx, 20);
-      expect(world.facts.scaryGuyOnLevel).toBe(false);
-    });
-
-    it.each([
-      "a Squint-eyed rogue",
-      "a Filthy street urchin",
-      "a Battle-scarred veteran",
-      "a Mean-looking mercenary",
-    ])("matches the case-sensitive substring in %s", (race) => {
+    ])("recognizes the lowercase race name %s", (race) => {
       const { ctx, world } = makeCtx({
         player: { grid: { x: 5, y: 5 }, cls, level, depth: 0 },
         monsters: [{ id: 4, grid: { x: 7, y: 5 }, race }],
@@ -544,6 +580,63 @@ describe("borg_near_monster_type facts", () => {
       borgNearMonsterType(ctx, 20);
       expect(world.facts.scaryGuyOnLevel).toBe(true);
     });
+
+    it.each([
+      "a Squint-eyed rogue",
+      "a Filthy street urchin",
+      "a Battle-scarred veteran",
+      "a Mean-looking mercenary",
+    ])("ignores the prefixed display label %s", (race) => {
+      const { ctx, world } = makeCtx({
+        player: { grid: { x: 5, y: 5 }, cls, level, depth: 0 },
+        monsters: [{ id: 4, grid: { x: 7, y: 5 }, race }],
+      });
+      borgNearMonsterType(ctx, 20);
+      expect(world.facts.scaryGuyOnLevel).toBe(false);
+    });
+  });
+
+  it.each([["kobold", true], ["kobold archer", false], ["jackal", false], ["Grip, Farmer Maggot's Dog", true], ["Grip impersonator", false]] as const)(
+    "uses exact early-threat identity for %s", (race, scary) => {
+      const { ctx, world } = makeCtx({
+        player: { grid: { x: 5, y: 5 }, level: 5, depth: 1 },
+        monsters: [{ id: 4, grid: { x: 7, y: 5 }, race }],
+      });
+      borgNearMonsterType(ctx, 20);
+      expect(world.facts.scaryGuyOnLevel).toBe(scary);
+    });
+
+  it.each([["Chaos lurker", false, false], ["air beast", false, false], ["air beast", true, true]] as const)(
+    "judges chaos from the known breath of %s (known=%s)", (race, known, scary) => {
+      const { ctx, world } = makeCtx({
+        player: { grid: { x: 5, y: 5 }, level: 50, depth: 50 },
+        monsters: [{ id: 4, grid: { x: 7, y: 5 }, race, spellFlags: ["BR_CHAO"],
+          knownSpellFlags: known ? ["BR_CHAO"] : [] }],
+      });
+      borgNearMonsterType(ctx, 20);
+      expect(world.facts.scaryGuyOnLevel).toBe(scary);
+    });
+
+  it("does not record lookalikes as Morgoth", () => {
+    const { ctx, world } = makeCtx({
+      player: { grid: { x: 5, y: 5 }, level: 50, depth: 95 },
+      monsters: [{ id: 4, grid: { x: 7, y: 5 }, race: "Morgoth pretender", raceFlags: ["UNIQUE"] }],
+    });
+    borgNearMonsterType(ctx, 20);
+    expect(world.kills.at(1).isMorgoth).toBe(false);
+    expect(world.facts.morgothOnLevel).toBe(false);
+  });
+
+  it("counts the whole breeder population before judging the first breeder", () => {
+    const { ctx, world } = makeCtx({
+      player: { grid: { x: 5, y: 5 }, level: 2, depth: 1 },
+      monsters: [
+        { id: 4, grid: { x: 7, y: 5 }, race: "giant white mouse", raceFlags: ["MULTIPLY"] },
+        { id: 5, grid: { x: 8, y: 5 }, race: "black worm mass", raceFlags: ["MULTIPLY"] },
+      ],
+    });
+    borgNearMonsterType(ctx, 20);
+    expect(world.facts.scaryGuyOnLevel).toBe(true);
   });
 
   it("marks a summoner and records its index when close", () => {

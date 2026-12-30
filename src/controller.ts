@@ -109,6 +109,7 @@ export function itemChoiceAnswer(controller: AgentController): number | null {
  */
 export function createBorg(opts: BorgOptions = {}): Borg {
   const world = new BorgWorld();
+  world.clock = 10;
   const rng = makeBorgRng(opts.rngSeed);
   const memo = makePerceiveMemo();
 
@@ -172,9 +173,7 @@ export function createBorg(opts: BorgOptions = {}): Borg {
     world.clock += 1;
     world.self.timeThisPanel += 1;
 
-    /* 1b. Handle new levels (borg-update.c:2009-2190). This runs BEFORE
-     * perception, because everything perception writes is stamped with the
-     * clock and the clock is one of the things a new level resets. */
+    /* borg_update (5cea6de0a) starts a level timer while the run clock keeps advancing. */
     const depth = view.player().depth;
     if (world.resetLevel || depth !== lastDepth) {
       const fs = getFightState(world);
@@ -183,17 +182,9 @@ export function createBorg(opts: BorgOptions = {}): Borg {
        * had ever written it, so the two arms that read it - the restock grace
        * in borg_caution and the bravery boost in borg_attack - were measuring
        * time on the current level instead. */
-      if (!world.resetLevel && lastDepth <= 0) fs.timeTown = 0;
+      if (lastDepth < 0 || (lastDepth === 0 && depth > 0)) fs.timeTown = 0;
       else fs.timeTown += world.clock - fs.began;
 
-      /* Restart the clock (:2017). Upstream's borg_t is a PER-LEVEL counter,
-       * and every absolute test against it is written for that: the 12000 and
-       * 25000 message-flush hacks, the 20000 monster-record purge, and
-       * borg_think_dungeon's own "clock overflow" panic at 30000, which hands
-       * the game back to a human. A clock that only ever climbs turns the last
-       * of those into a Borg that stops deciding for good after 30000
-       * decisions, and the others into events that fire once and never again. */
-      world.clock = 1000;
       session.flow.state.borgTAntisummon = 0;
       fs.tAntisummon = 0;
       fs.began = world.clock;

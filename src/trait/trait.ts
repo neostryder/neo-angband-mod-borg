@@ -60,7 +60,7 @@ import {
   modifyStatValue,
   statToIndex,
 } from "./tables.js";
-import { hasFlag, mod, resLevel, hasBrand3, slayMult, present } from "./item-util.js";
+import { hasFlag, mod, resLevel, hasBrand, slayMult, present } from "./item-util.js";
 import {
   resolveOpts,
   buffTimerSafetyNetEnabled,
@@ -344,6 +344,7 @@ function borgNoticeEquipment(c: Ctx): void {
   /* Player-level flags == player_flags(player) (trait.c:1296). PlayerView
    * .objectFlags already ORs racial + class + equipment flags. */
   const pf = p.objectFlags;
+  if (c.R.frame.acidResistance) t[BI.RACID] = 1;
   if (pf.includes("SLOW_DIGEST")) t[BI.SDIG] = 1;
   if (pf.includes("FEATHER")) t[BI.FEATH] = 1;
   if (pf.includes("REGEN")) t[BI.REG] = 1;
@@ -386,22 +387,30 @@ function borgNoticeEquipment(c: Ctx): void {
     t[BI.ADEX] = t[BI.ADEX]! + mod(item, "DEX") * (known ? (known[3] ?? 0) : 1);
     t[BI.ACON] = t[BI.ACON]! + mod(item, "CON") * (known ? (known[4] ?? 0) : 1);
 
-    /* Slays: last-writer-wins overwrite, verbatim (trait.c:1453). */
-    t[BI.WS_ANIMAL] = slayMult(item, "ANIMAL");
-    t[BI.WS_EVIL] = slayMult(item, "EVIL");
-    t[BI.WS_UNDEAD] = slayMult(item, "UNDEAD");
-    t[BI.WS_DEMON] = slayMult(item, "DEMON");
-    t[BI.WS_ORC] = slayMult(item, "ORC");
-    t[BI.WS_TROLL] = slayMult(item, "TROLL");
-    t[BI.WS_GIANT] = slayMult(item, "GIANT");
-    t[BI.WS_DRAGON] = slayMult(item, "DRAGON");
+    /* borg_notice_equipment (007bea95c) preserves slays when later slots lack them. */
+    t[BI.WS_ANIMAL] = Math.max(t[BI.WS_ANIMAL]!, slayMult(item, "ANIMAL"));
+    t[BI.WS_EVIL] = Math.max(t[BI.WS_EVIL]!, slayMult(item, "EVIL"));
+    t[BI.WS_UNDEAD] = Math.max(t[BI.WS_UNDEAD]!, slayMult(item, "UNDEAD"));
+    t[BI.WS_DEMON] = Math.max(t[BI.WS_DEMON]!, slayMult(item, "DEMON"));
+    t[BI.WS_ORC] = Math.max(t[BI.WS_ORC]!, slayMult(item, "ORC"));
+    t[BI.WS_TROLL] = Math.max(t[BI.WS_TROLL]!, slayMult(item, "TROLL"));
+    t[BI.WS_GIANT] = Math.max(t[BI.WS_GIANT]!, slayMult(item, "GIANT"));
+    t[BI.WS_DRAGON] = Math.max(t[BI.WS_DRAGON]!, slayMult(item, "DRAGON"));
+    if (t[BI.WS_UNDEAD]! >= 5) t[BI.WK_UNDEAD] = 1;
+    if (t[BI.WS_DEMON]! >= 5) t[BI.WK_DEMON] = 1;
+    if (t[BI.WS_DRAGON]! >= 5) t[BI.WK_DRAGON] = 1;
 
-    /* Brands: OR-accumulated, _3 codes only (trait.c:1463). */
-    if (hasBrand3(item, "ACID")) t[BI.WB_ACID] = 1;
-    if (hasBrand3(item, "ELEC")) t[BI.WB_ELEC] = 1;
-    if (hasBrand3(item, "FIRE")) t[BI.WB_FIRE] = 1;
-    if (hasBrand3(item, "COLD")) t[BI.WB_COLD] = 1;
-    if (hasBrand3(item, "POIS")) t[BI.WB_POIS] = 1;
+    /* borg_notice_equipment (d6649b9fc) keeps both strengths across slots. */
+    if (hasBrand(item, "ACID", 2)) t[BI.WB_ACID2] = 1;
+    if (hasBrand(item, "ELEC", 2)) t[BI.WB_ELEC2] = 1;
+    if (hasBrand(item, "FIRE", 2)) t[BI.WB_FIRE2] = 1;
+    if (hasBrand(item, "COLD", 2)) t[BI.WB_COLD2] = 1;
+    if (hasBrand(item, "POIS", 2)) t[BI.WB_POIS2] = 1;
+    if (hasBrand(item, "ACID", 3)) t[BI.WB_ACID] = 1;
+    if (hasBrand(item, "ELEC", 3)) t[BI.WB_ELEC] = 1;
+    if (hasBrand(item, "FIRE", 3)) t[BI.WB_FIRE] = 1;
+    if (hasBrand(item, "COLD", 3)) t[BI.WB_COLD] = 1;
+    if (hasBrand(item, "POIS", 3)) t[BI.WB_POIS] = 1;
     if (hasFlag(item, "IMPACT")) t[BI.W_IMPACT] = 1;
 
     /* Object modifiers (trait.c:1477-1540). */
@@ -426,11 +435,11 @@ function borgNoticeEquipment(c: Ctx): void {
       hasFlag(item, "NO_FUEL") ||
       item.timeout !== 0
     ) {
+      // borg_update_light parity (559d1c5d1) relies on counting each light modifier once.
       t[BI.LIGHT] = t[BI.LIGHT]! + mod(item, "LIGHT");
       if (hasFlag(item, "LIGHT_2")) t[BI.LIGHT] = t[BI.LIGHT]! + 2;
       else if (hasFlag(item, "LIGHT_3")) t[BI.LIGHT] = t[BI.LIGHT]! + 3;
       if (mod(item, "LIGHT") > 0 && c.cls === CLASS_NECROMANCER) t[BI.LIGHT] = t[BI.LIGHT]! - 1;
-      t[BI.LIGHT] = t[BI.LIGHT]! + mod(item, "LIGHT");
     }
 
     t[BI.MOD_MOVES] = t[BI.MOD_MOVES]! + mod(item, "MOVES");
@@ -786,7 +795,8 @@ function borgNoticeInventory(c: Ctx, ctx: BorgContext): void {
   const equip = c.equip;
   const books = ctx.view.spellbooks().slice(0, d.amtBook.length).map((book) => ctx.bookKind?.(book.tval, book.name));
 
-  for (let i = 0; i < PACK_SIZE - t[BI.QUIVER_SLOTS]!; i++) {
+  const packSize = ctx.view.constants().packSize ?? PACK_SIZE;
+  for (let i = 0; i < packSize - t[BI.QUIVER_SLOTS]!; i++) {
     const item = inven[i];
     if (!present(item)) {
       t[BI.EMPTY] = t[BI.EMPTY]! + 1;

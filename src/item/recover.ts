@@ -356,7 +356,8 @@ export function borgRecover(
       const lightCmd = borgCheckLightOnly(ctx, d, playerHas);
       if (lightCmd) return lightCmd;
       ctx.world.self.timeThisPanel = 0;
-      ctx.world.self.temp.needSeeInvis = clockOf(ctx, d) - 50;
+      // borg_recover (5cea6de0a) queues a fresh detection window after recovery rest.
+      ctx.world.self.temp.needSeeInvis = clockOf(ctx, d);
       /* "&": rest as needed - the engine itself now runs every turn of it,
        * stopping on the same disturbance rules upstream would (a monster
        * coming into view, damage taken, HP/SP filling), instead of this

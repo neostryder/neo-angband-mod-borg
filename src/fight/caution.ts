@@ -235,12 +235,12 @@ export function borgHeal(ctx: BorgContext, danger: number): AgentCommand | null 
   }
   if (fs.fightingUnique >= 10) return null;
 
-  /* Percent-of-the-time heal gate (caution.c:324). */
+  /* borg_heal (b5747369b) heals more often when the roll is higher. */
   let chance = ctx.rng.randint0(100);
-  if (fs.fightingUnique) chance -= 10;
-  if (danger >= curhp && danger < maxhp) chance -= 75;
+  if (fs.fightingUnique) chance += 10;
+  if (danger >= curhp && danger < maxhp) chance += 75;
   else if (cls !== CLASS_PRIEST && cls !== CLASS_PALADIN) chance -= 25;
-  if (fs.playsRisky) chance += 5;
+  if (fs.playsRisky) chance -= 5;
   if (
     ((pctDown <= 15 && chance < 98) ||
       (pctDown >= 16 && pctDown <= 25 && chance < 95) ||
@@ -455,11 +455,16 @@ export function borgCaution(
     if (swap) return swap;
   }
 
-  /* The Borg rests for recall in the dungeon (borg-caution.c:1033-1048). */
+  /* borg_caution (f51461807) keeps taking actions while an affliction drains HP. */
   if (ctx.world.self.goal.recalling && borgCheckRest(ctx, flow, ctx.world.self.c.y, ctx.world.self.c.x)
-    && trait(ctx, BI.CDEPTH) && !trait(ctx, BI.ISHUNGRY)) {
+    && trait(ctx, BI.CDEPTH) && !trait(ctx, BI.ISHUNGRY) && !trait(ctx, BI.ISPOISONED) && !trait(ctx, BI.ISCUT)) {
     ctx.world.self.inShop = false;
     return ctx.act.rest(500);
+  }
+
+  if (ctx.world.self.goal.fleeing && ctx.world.self.goal.recalling) {
+    const heal = borgHeal(ctx, posDanger);
+    if (heal) return heal;
   }
 
   /* The Borg prepares before town recall engages (borg-caution.c:1050-1055). */

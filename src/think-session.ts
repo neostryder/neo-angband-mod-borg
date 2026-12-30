@@ -80,6 +80,7 @@ import { borgHasDistanceAttack } from "./fight/attack.js";
  * to the faithful conservative behavior documented on the field.
  */
 export interface BorgResolvers {
+  raceBase?: (ridx: number) => string | undefined;
   /** Declared birth option from the current public frame; null/absent means unreadable. */
   birthRandarts?: () => boolean | null;
   loadoutDangerAnswer?: (ctx: BorgContext, change: BorgLoadoutChange) => BorgLoadoutDangerAnswer | null;
@@ -473,6 +474,7 @@ function storeCfg(): Pick<StoreDeps, "worshipsGold" | "selfScum" | "usesSwaps"> 
 export function buildStoreDeps(session: ThinkSession): StoreDeps {
   const res = session.resolvers;
   const began = session.flow.state.borgBegan;
+  const constants = session.ctx?.view.constants();
   /* FORK: B81 restores the analyzed knowledge/value read by C store/home
    * consumers (borg-store-sell.c:824-920, borg-home-notice.c:495-499).
    * Keep these hooks even when no loadout evaluator is installed. */
@@ -480,6 +482,7 @@ export function buildStoreDeps(session: ThinkSession): StoreDeps {
     mem: session.storeMem,
     shopKnown: (shop) => !!session.flow.state.shopX[shop] && !!session.flow.state.shopY[shop],
     began,
+    ...(constants?.storeInvenMax === undefined ? {} : { storeInvenMax: constants.storeInvenMax }),
     ...storeCfg(),
     isAware,
     isIdent,

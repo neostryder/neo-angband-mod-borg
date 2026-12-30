@@ -6,6 +6,7 @@
  */
 
 import type { ItemView } from "@rpgm-tools/neo-angband-core";
+import { BI } from "./trait-index.js";
 
 /** of_has(item->flags, OF_<name>). ItemView.flags holds OF_* names sans prefix. */
 export function hasFlag(item: ItemView, name: string): boolean {
@@ -24,15 +25,23 @@ export function resLevel(item: ItemView, element: string): number {
   return 0;
 }
 
-/**
- * item->brands[ELEM_x] as the C borg reads it. The borg indexes item->brands
- * by element, which - given brand.txt orders ACID_3, ELEC_3, FIRE_3, COLD_3,
- * POIS_3 first (indices 0..4 == ELEM_ACID..ELEM_POIS) - only ever detects the
- * multiplier-3 brand of each element and ignores the _2 variants
- * (borg-trait.c:1463-1472). Faithfully replicate: the "_3" brand code only.
- */
-export function hasBrand3(item: ItemView, element: string): boolean {
-  return item.brands.includes(`${element}_3`);
+/** borg_item_analyze (d6649b9fc) distinguishes known brands by element and multiplier. */
+export function hasBrand(item: ItemView, element: string, multiplier: 2 | 3): boolean {
+  return item.brands.includes(`${element}_${multiplier}`);
+}
+
+/** Both swap scorers value a brand when the same strength is absent from the loadout. */
+export function swapBrandValue(item: ItemView, trait: (bi: BI) => number, damage: number): number {
+  let value = 0;
+  for (const [element, weak, strong, factor] of [
+    ["ACID", BI.WB_ACID2, BI.WB_ACID, 4], ["ELEC", BI.WB_ELEC2, BI.WB_ELEC, 5],
+    ["FIRE", BI.WB_FIRE2, BI.WB_FIRE, 3], ["COLD", BI.WB_COLD2, BI.WB_COLD, 3],
+    ["POIS", BI.WB_POIS2, BI.WB_POIS, 3],
+  ] as const) {
+    if (!trait(weak) && hasBrand(item, element, 2)) value += Math.trunc(damage * factor / 2);
+    if (!trait(strong) && hasBrand(item, element, 3)) value += Math.trunc(damage * (factor + 1) / 2);
+  }
+  return value;
 }
 
 /**

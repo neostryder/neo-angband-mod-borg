@@ -79,6 +79,7 @@ export interface CoreResolverInput {
   birthRandarts?: () => boolean | null;
   /** Default race symbols from composed content, indexed by bound race index. */
   raceSymbol?: (ridx: number) => string | undefined;
+  raceBase?: (ridx: number) => string | undefined;
   bookKind?: BorgContext["bookKind"];
   spellEffect?: BorgContext["spellEffect"];
   frame?: BorgContext["frame"];
@@ -282,5 +283,6 @@ export function makeCoreResolvers(input: CoreResolverInput): BorgResolvers {
     loadoutDanger: (ctx, change) => borgSimulateDanger(ctx, change),
     loadoutDangerAnswer: (ctx, change) => borgSimulateDangerAnswer(ctx, change),
     birthRandarts: () => input.birthRandarts?.() ?? null,
+    raceBase: (ridx) => input.raceBase?.(ridx),
   };
 }

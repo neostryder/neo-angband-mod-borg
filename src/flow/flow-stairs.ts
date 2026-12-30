@@ -244,7 +244,7 @@ export function borgPrepLeaveLevelSpells(
   /* If we are low on mana, do not prep. */
   if (trait(w, BI.CURSP) < Math.trunc((trait(w, BI.MAXSP) * 6) / 10)) return null;
 
-  if (!temp.fast) {
+  if (!temp.fast && !temp.sprint) {
     const cmd = borgSpellFail(ctx, Spell.HASTE_SELF, 15);
     if (cmd) {
       self.noRestPrep = 5000;
@@ -306,7 +306,7 @@ export function borgPrepLeaveLevelSpells(
     }
   }
 
-  if (!temp.venom && !trait(w, BI.WB_POIS)) {
+  if (!temp.venom && !trait(w, BI.WB_POIS2) && !trait(w, BI.WB_POIS)) {
     const cmd = borgSpellFail(ctx, Spell.VENOM, 15);
     if (cmd) {
       self.noRestPrep = 18000;

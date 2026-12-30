@@ -132,6 +132,18 @@ describe("borgBestMult (attack.c:374)", () => {
 
 describe("borgThrustDamageOne (attack.c:100)", () => {
   const traits = { WDD: 2, WDS: 6, BLOWS: 1, THN: 100, CLEVEL: 10, CDEPTH: 1 };
+  it.each([["FIRE_2", false, 13], ["FIRE_3", false, 19], ["FIRE_2", true, 6]] as const)(
+    "uses the %s multiplier when fire immunity is %s", (brand, immune, damage) => {
+      const ctx = makeCtx({ monsters: [{ grid: { x: 21, y: 12 } }] });
+      ctx.view.equipment = () => [item({ tval: TV.SWORD, dd: 2, ds: 6, brands: [brand] })];
+      borgNotice(ctx);
+      for (const [key, value] of Object.entries(traits)) ctx.world.self.trait[BI[key as keyof typeof BI]] = value;
+      ctx.world.kills.at(1).power = 100;
+      getDangerGlobals(ctx.world).resolveFacts = () => facts({ flags: new Set(immune ? ["IM_FIRE"] : []) });
+      expect(borgThrustDamageOne(ctx, 1)).toBe(damage);
+    },
+  );
+
   it("2d6 warrior, chance capped at 95% -> 6", () => {
     const ctx = makeCtx({ monsters: [{ grid: { x: 21, y: 12 } }] }, traits);
     ctx.world.kills.at(1).power = 100;
@@ -223,6 +235,18 @@ describe("borgAttack through perceive", () => {
 
 describe("borgHeal (caution.c:60)", () => {
   it.each([
+    { reason: "lethal danger", danger: 60, roll: 10, unique: 0, risky: false, heals: true },
+    { reason: "a unique opponent", danger: 10, roll: 75, unique: 1, risky: false, heals: true },
+    { reason: "risky play", danger: 10, roll: 82, unique: 0, risky: true, heals: false },
+  ])("adjusts the chance to heal for $reason", ({ danger, roll, unique, risky, heals }) => {
+    const ctx = makeCtx({}, { CURHP: 60, MAXHP: 100, CLEVEL: 20, CLASS: classIndexFromName("Priest") });
+    ctx.view.inventory = () => [item({ tval: TV.POTION, sval: SVAL.potion.cure_serious! })];
+    ctx.rng.randint0 = () => roll;
+    Object.assign(getFightState(ctx.world), { fightingUnique: unique, playsRisky: risky });
+    expect(borgHeal(ctx, danger)).toEqual(heals ? { code: "quaff", args: { handle: 1 } } : null);
+  });
+
+  it.each([
     { affliction: "confusion", traits: { ISCONFUSED: 1 }, hp: 80, tval: TV.MUSHROOM, sval: SVAL.mush.cure_mind!, code: "eat" },
     { affliction: "blindness", traits: { ISBLIND: 1 }, hp: 80, tval: TV.MUSHROOM, sval: SVAL.mush.fast_recovery!, code: "eat" },
     { affliction: "poison", traits: { ISPOISONED: 1 }, hp: 40, tval: TV.POTION, sval: SVAL.potion.cure_poison!, code: "quaff" },
@@ -239,10 +263,13 @@ describe("borgHeal (caution.c:60)", () => {
       ctx.world.clock = 100;
       expect(borgHeal(ctx, 0)).toEqual({ code, args: { handle: 1 } });
 
+      /* A different cure leaves the elapsed-time throttle in effect. */
       ctx.world.clock = 101;
-      expect(borgQuaffCrit(ctx, false)).toEqual({ code: "quaff", args: { handle: 2 } });
-      ctx.world.clock = 102;
       expect(borgQuaffCrit(ctx, false)).toBeNull();
+      ctx.world.clock = 102;
+      expect(borgQuaffCrit(ctx, true)).toEqual({ code: "quaff", args: { handle: 2 } });
+      ctx.world.clock = 103;
+      expect(borgQuaffCrit(ctx, false)).toEqual({ code: "quaff", args: { handle: 2 } });
     },
   );
 });
@@ -557,6 +584,21 @@ function defenseScore(ctx: BorgContext, maneuver: BD, danger = 0, simulate = tru
   fs.pending = null;
   return borgCalculateDefenseEffectiveness(ctx, fs, maneuver, danger);
 }
+
+it.each([Spell.REVEAL_MONSTERS, Spell.DETECTION])("uses %s as the only invisible-monster response", (spell) => {
+  const { ctx, book } = defenseScenario({}, [spell]);
+  ctx.world.self.temp.needSeeInvis = ctx.world.clock;
+  expect(defenseScore(ctx, BD.DETECT_INVISO)).toBe(10);
+  expect(defenseScore(ctx, BD.DETECT_INVISO, 0, false)).toBe(10);
+  expect(getFightState(ctx.world).pending).toEqual({ code: "cast", args: { spell: book.spells[0]!.sidx } });
+});
+
+it.each([[45, 10], [46, 0]] as const)("scores invisible detection at age %i", (age, score) => {
+  const { ctx } = defenseScenario({}, [Spell.DETECTION]);
+  ctx.world.clock = 100;
+  ctx.world.self.temp.needSeeInvis = ctx.world.clock - age;
+  expect(defenseScore(ctx, BD.DETECT_INVISO)).toBe(score);
+});
 
 const morgoth: NonNullable<Scenario["monsters"]>[number] = {
   raceIndex: 99, race: "Morgoth, Lord of Darkness", grid: { x: 28, y: 12 },

@@ -255,7 +255,8 @@ export function borgCautionPhase(ctx: BorgContext, emergency: number, turns: num
 export function borgCautionTeleport(ctx: BorgContext, emergency: number, turns: number): boolean {
   const dis = 100;
   const min = idiv(dis, 2);
-  if (!trait(ctx, BI.ATELEPORT) || !trait(ctx, BI.AESCAPE)) return false;
+  /* borg_caution_teleport (95387b06f) checks either source of a long teleport. */
+  if (!trait(ctx, BI.ATELEPORT) && !trait(ctx, BI.AESCAPE)) return false;
 
   let n = 0;
   for (let k = 0; k < 100; k++) {

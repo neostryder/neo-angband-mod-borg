@@ -27,6 +27,7 @@ import {
   defaultFlowHooks,
 } from "./flow.js";
 import { createFlow } from "./index.js";
+import { borgFlowKill } from "./flow-kill.js";
 import { borgTwitchy } from "./flow-misc.js";
 
 /** Build a seeded BorgContext from a scenario, with optional trait overrides. */
@@ -155,6 +156,36 @@ describe("borg_flow_spread (BFS cost model)", () => {
     // Player is walled off: cost stays at the "hard" 255 sentinel.
     expect(flow.cost[dataIdx(10, 10)]).toBe(255);
   });
+});
+
+it("uses the nearest up stair to leash a low-level monster pursuit", () => {
+  const ctx = makeCtx({
+    width: 65, height: 25,
+    player: { grid: { x: 12, y: 10 }, depth: 1 },
+    cells: { "4,10": { feat: FEAT.LESS }, "42,10": { feat: FEAT.LESS } },
+    monsters: [
+      { id: 1, grid: { x: 19, y: 10 } },
+      { id: 2, grid: { x: 20, y: 10 } },
+    ],
+  }, { CLEVEL: 1, MAXCLEVEL: 1, CDEPTH: 1, FOOD: 3 });
+  const flow = createFlowState();
+  expect(borgFlowKill(ctx, flow, false, 25)).toBeNull();
+  expect(flow.tempN).toBe(0);
+});
+
+it("tests the hallway around each group monster before pursuing it", () => {
+  const ctx = makeCtx({
+    player: { grid: { x: 12, y: 10 }, depth: 8 },
+    monsters: [{ id: 1, grid: { x: 19, y: 10 } }, { id: 2, grid: { x: 7, y: 10 } }],
+  }, { CLEVEL: 20, MAXCLEVEL: 20, CDEPTH: 8, FOOD: 3 });
+  for (const x of [6, 7, 8, 11, 12, 13]) {
+    ctx.world.map.at(x, 9).feat = FEAT.GRANITE;
+    ctx.world.map.at(x, 11).feat = FEAT.GRANITE;
+  }
+  const flow = createFlowState({ ...defaultFlowHooks(), monsterHasFlag: (_world, _i, flag) => flag === "GROUP_AI" });
+  expect(borgFlowKill(ctx, flow, false, 25)?.code).toBe("walk");
+  expect(flow.tempN).toBe(1);
+  expect(flow.tempX[0]).toBe(7);
 });
 
 describe("borg_flow_commit (reachability)", () => {

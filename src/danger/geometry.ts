@@ -75,6 +75,7 @@ export function borgCaveFloorBold(world: BorgWorld, y: number, x: number): boole
     g.feat === FEAT.LESS ||
     g.feat === FEAT.MORE ||
     g.feat === FEAT.BROKEN ||
+    g.feat === FEAT.PASS_RUBBLE || // borg_cave_floor_bold (c7f6229ac) allows passable rubble.
     g.feat === FEAT.OPEN
   );
 }

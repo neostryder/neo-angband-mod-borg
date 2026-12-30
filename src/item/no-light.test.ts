@@ -44,7 +44,7 @@ function scenario(options: {
   mana?: number;
   fail?: number;
   inventory?: ItemView[];
-  equipment?: ItemView[];
+  equipment?: (ItemView | null)[];
   glow?: boolean;
   food?: number;
   forceDescend?: boolean;
@@ -254,6 +254,14 @@ describe("caution fuel timeout (borg-caution.c:810)", () => {
   });
 });
 
+it("closes doors on a level with three sleeping breeders", () => {
+  const s = scenario({ spells: [], monsters: [6, 7, 8].map((x) => ({
+    grid: { x, y: 10 }, raceFlags: ["MULTIPLY"], asleep: true,
+  })) });
+  s.run();
+  expect(s.world.facts.breederLevel).toBe(true);
+});
+
 describe("corridor beams (borg-light.c:673-904; borg-fight-defend.c:2802-2810)", () => {
   function corridor(options: Parameters<typeof scenario>[0] = {}) {
     return scenario({ lightRadius: 1, player: { sp: 20 }, spells: [],
@@ -262,10 +270,10 @@ describe("corridor beams (borg-light.c:673-904; borg-fight-defend.c:2802-2810)",
       inventory: [item({ handle: 42, tval: TV.WAND, sval: SVAL.wand.light!, pval: 1 })], ...options });
   }
 
-  it("uses the charged wand through the defense simulation and execution", () => {
+  it.each([[47, false], [48, true]] as const)("uses the corridor wand at invisible-threat age %i", (age, allowed) => {
     const s = corridor();
-    s.world.self.temp.needSeeInvis = 100;
-    expect(borgDefend(s.ctx, 0)).toEqual({ code: "aim-wand", args: { handle: 42 }, dir: 8 });
+    s.world.self.temp.needSeeInvis = s.world.clock - age;
+    expect(borgDefend(s.ctx, 0)).toEqual(allowed ? { code: "aim-wand", args: { handle: 42 }, dir: 8 } : null);
   });
 
   it("uses the same direction through the brave ladder", () => {
@@ -276,13 +284,13 @@ describe("corridor beams (borg-light.c:673-904; borg-fight-defend.c:2802-2810)",
     for (const fail of [20, 21]) {
       const s = corridor({ player: { cls: "Priest", level: 1, maxLevel: 1 },
         spells: [Spell.SPEAR_OF_LIGHT], inventory: [], fail });
-      s.world.self.temp.needSeeInvis = 100;
+      s.world.self.temp.needSeeInvis = 52;
       expect(borgDefend(s.ctx, 0)).toEqual(fail === 20 ? { code: "cast", args: { spell: 7 }, dir: 8 } : null);
     }
   });
 
   it("rejects the C's north and south panel-edge rows", () => {
-    for (const [y, dy, dir, blocked] of [[12, -1, 8, false], [13, -1, 8, true], [17, 1, 2, false], [18, 1, 2, true]] as const) {
+    for (const [y, dy, dir, blocked] of [[20, -1, 8, false], [21, -1, 8, true], [18, 1, 2, false], [21, 1, 2, true]] as const) {
       const s = scenario({ lightRadius: 1, player: { grid: { x: 10, y } }, spells: [],
         cells: { [`10,${y + dy * 2}`]: { feat: FEAT.NONE, known: false } },
         inventory: [item({ handle: 42, tval: TV.WAND, sval: SVAL.wand.light!, pval: 1 })] });
@@ -298,8 +306,14 @@ describe("corridor beams (borg-light.c:673-904; borg-fight-defend.c:2802-2810)",
     }
   });
 
-  it("does not beam into a known floor or a closed door", () => {
-    for (const feat of [FEAT.FLOOR, FEAT.CLOSED]) {
+  it.each([FEAT.NONE, FEAT.PASS_RUBBLE])("allows terrain %i in a lane to an unknown grid", (feat) => {
+    const s = corridor();
+    s.world.map.at(10, 9).feat = feat;
+    expect(light.borgLightBeam(s.ctx, buildItemDeps(s.session))).toEqual({ code: "aim-wand", args: { handle: 42 }, dir: 8 });
+  });
+
+  it("aims only at unknown grids", () => {
+    for (const feat of [FEAT.FLOOR, FEAT.CLOSED, FEAT.LAVA]) {
       const s = corridor({ cells: { "10,8": { feat }, "10,12": { feat: FEAT.GRANITE },
         "12,10": { feat: FEAT.GRANITE }, "8,10": { feat: FEAT.GRANITE } } });
       expect(light.borgLightBeam(s.ctx, buildItemDeps(s.session))).toBeNull();
@@ -315,6 +329,18 @@ describe("corridor beams (borg-light.c:673-904; borg-fight-defend.c:2802-2810)",
 });
 
 describe("recovery illumination scans (borg-light.c:139-220)", () => {
+  it("maps torchlight one grid short of its strength", () => {
+    const s = scenario({ lightRadius: 2, equipment: [null, null, null, null, null, item({ tval: TV.LIGHT })] });
+    expect(s.world.map.at(11, 10).info & BORG_LIGHT).not.toBe(0);
+    expect(s.world.map.at(12, 10).info & BORG_LIGHT).toBe(0);
+  });
+
+  it("uses the corner test for a strength-two light", () => {
+    const s = scenario({ lightRadius: 2, player: { hp: 90 },
+      equipment: [item({ artifact: true, artifactName: "ILLUMINATION", activation: true, handle: 42 })] });
+    expect(borgRecover(s.ctx, buildItemDeps(s.session))?.code).toBe("activate");
+  });
+
   it("counts remembered diagonal walls before recovery rest", () => {
     const s = scenario({ lightRadius: 1, player: { hp: 90 },
       equipment: [item({ artifact: true, artifactName: "ILLUMINATION", activation: true, handle: 42 })] });
@@ -323,7 +349,7 @@ describe("recovery illumination scans (borg-light.c:139-220)", () => {
   });
 
   it("counts torchlight flags instead of visible floors before recovery rest", () => {
-    const s = scenario({ lightRadius: 2, player: { hp: 90 },
+    const s = scenario({ lightRadius: 3, player: { hp: 90 },
       equipment: [item({ artifact: true, artifactName: "ILLUMINATION", activation: true, handle: 42 })] });
     for (let y = 8; y <= 12; y++) for (let x = 8; x <= 12; x++) s.world.map.at(x, y).info &= ~BORG_LIGHT;
     expect(borgRecover(s.ctx, buildItemDeps(s.session))?.code).toBe("rest");

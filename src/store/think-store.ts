@@ -187,8 +187,9 @@ export function borgThinkStore(
   d?: StoreDeps,
   wearDeps?: WearDeps,
 ): AgentCommand | null {
-  /* Clock-wrap hack (:288): near the clock wrap, just leave the store. */
-  if (ctx.world.clock >= 20000 && ctx.world.clock <= 20010) {
+  /* borg_think_store (5cea6de0a) measures the exit window from level entry. */
+  const age = ctx.world.clock - (d?.began ?? 0);
+  if (age >= 20000 && age <= 20010) {
     return ctx.act.shopExit();
   }
 

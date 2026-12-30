@@ -298,6 +298,26 @@ describe("recall means and waiting", () => {
     expect(s.think()).toEqual({ code: "rest", args: { count: 500 } });
   });
 
+  it.each([BI.ISPOISONED, BI.ISCUT])("avoids Recall rests with trait %i", (affliction) => {
+    const lit = scenario({ withLantern: true });
+    const dark = scenario({ modelLightRadius: 0 });
+    for (const s of [lit, dark]) {
+      s.world.self.goal.recalling = 10000;
+      s.world.self.trait[affliction] = 1;
+    }
+    expect(lit.caution()?.code).not.toBe("rest");
+    expect(borgThinkDungeonLight(dark.ctx, dark.session)?.code).not.toBe("rest");
+  });
+
+  it("cures poison while fleeing with Recall pending", () => {
+    const s = scenario({ withLantern: true, player: { hp: 360 }, inventory: [
+      item({ tval: TV.POTION, sval: SVAL.potion.cure_poison! }),
+    ] });
+    Object.assign(s.world.self.goal, { fleeing: true, recalling: 10000 });
+    s.world.self.trait[BI.ISPOISONED] = 1;
+    expect(s.caution()).toEqual({ code: "quaff", args: { handle: 1 } });
+  });
+
   it("rests nine turns without light while recalling", () => {
     const s = scenario({ modelLightRadius: 0 });
     s.world.self.goal.recalling = 10000;
@@ -314,6 +334,10 @@ describe("recall means and waiting", () => {
     }
     s.world.map.at(10, 10).feat = FEAT.FLOOR;
     expect(s.think()).toEqual({ code: "rest", args: { count: 9 } });
+    const player = s.ctx.view.player();
+    s.ctx.view.player = () => ({ ...player, status: { ...player.status, poisoned: 5 } });
+    s.world.self.trait[BI.ISPOISONED] = 1;
+    expect(s.think()).not.toEqual({ code: "rest", args: { count: 9 } });
   });
 
   it("prepares for recall just before leaving town", () => {
@@ -373,13 +397,14 @@ describe("forced level updates", () => {
     const borg = createBorg();
     const view = makeScenarioView({ width: 1, height: 1, player: { depth: 0 } });
     borg.controller(view, makeFakeActions());
-    borg.world.clock = 1801;
+    const before = borg.world.clock + 801;
+    borg.world.clock = before;
     borg.controller(view, makeFakeActions());
     expect(borg.world.resetLevel).toBe(true);
     borg.rewind();
     expect(borg.world.resetLevel).toBe(false);
     borg.controller(view, makeFakeActions());
-    expect(borg.world.clock).toBe(1802);
+    expect(borg.world.clock).toBe(before + 1);
   });
   it.each([12000, 25000])("re-explores and re-shops at clock %i", (clock) => {
     const borg = createBorg();
@@ -393,18 +418,21 @@ describe("forced level updates", () => {
     borg.world.map.at(100, 50).feat = FEAT.CLOSED;
     borg.world.self.timesTwitch = 100;
     borg.controller(view, makeFakeActions());
-    expect(borg.world.clock).toBe(1000);
-    expect(session.flow.state.borgBegan).toBe(1000);
+    expect(borg.world.clock).toBe(clock + 1);
+    expect(session.flow.state.borgBegan).toBe(clock + 1);
     expect(session.storeMem.soldNum).toBe(0);
     expect(borg.world.map.at(100, 50).feat).toBe(FEAT.NONE);
     expect(borg.world.self.timesTwitch).toBeLessThan(100);
+    expect(borg.world.resetLevel).toBe(true);
+    borg.world.clock = clock + 25;
+    borg.controller(view, makeFakeActions());
     expect(borg.world.resetLevel).toBe(false);
   });
 
   it("requests a reset only after the town and clock thresholds", () => {
     for (const { depth, age, reset } of [
       { depth: 0, age: 800, reset: false }, { depth: 0, age: 801, reset: true },
-      { depth: 4, age: 27000, reset: false }, { depth: 4, age: 27001, reset: true },
+      { depth: 4, age: 28000, reset: false }, { depth: 4, age: 28001, reset: true },
     ]) {
       const s = scenario({ modelLightRadius: 1, player: { depth }, inventory: [], stairs: false, age });
       s.world.clock = 1000 + age;

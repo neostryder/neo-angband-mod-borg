@@ -31,9 +31,8 @@ describe("the two version sites", () => {
     expect(document.schemaVersion).toBe(2);
     const normalized = validateManifest(document);
     expect(normalized.version).toBe(document.data.version);
-    expect(normalized.version).toBe("1.4.0-beta.6");
     expect(normalized.capabilities).toEqual(document.data.capabilities);
-    expect(normalized.capabilities).toHaveLength(19);
+    expect(normalized.capabilities).toHaveLength(21);
     expect(normalized.rules).toEqual(document.data.rules);
     expect(normalized.rules!.length).toBeGreaterThan(0);
   });
@@ -42,5 +41,13 @@ describe("the two version sites", () => {
     const changelog = readFileSync(new URL("./CHANGELOG.md", import.meta.url), "utf8");
     const newest = /^## (\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?) - /mu.exec(changelog);
     expect(newest?.[1]).toBe(read("./manifest.json"));
+  });
+
+  it("declares the runtime files and leaves developer scripts out", () => {
+    const manifest = validateManifest(JSON.parse(readFileSync(new URL("./manifest.json", import.meta.url), "utf8")));
+    const files = manifest.payload?.files ?? [];
+    expect(files).toEqual(expect.arrayContaining(["manifest.json", "plugin.js", "README.md", "LICENSE.md"]));
+    expect(files.some((path) => path.startsWith("mutation-pairs/"))).toBe(false);
+    for (const path of files) expect(readFileSync(new URL(path, import.meta.url)).length, path).toBeGreaterThan(0);
   });
 });

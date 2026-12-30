@@ -9,9 +9,10 @@
 
 import { describe, expect, it } from "vitest";
 import * as Core from "@rpgm-tools/neo-angband-core";
-import type { JsonRecord, KnownItem, LoadoutChange, LoadoutSimulation } from "@rpgm-tools/neo-angband-mod-sdk";
+import type { Api2RunEndEvent, JsonRecord, KnownItem, LoadoutChange, LoadoutSimulation } from "@rpgm-tools/neo-angband-mod-sdk";
 import { fakeGame, knownWorld, type FakeGame } from "../harness-api2.js";
 import type { Scenario } from "../harness.js";
+import { createBorg } from "../controller.js";
 import { createBridge, type Bridge } from "./host.js";
 import { LoadoutBook, RaceBook, SIMULATIONS_PER_ROUND, gearSignature } from "./caches.js";
 import { borgTruth } from "./truth.js";
@@ -32,6 +33,8 @@ import { borgFlowDarkInteresting, createFlowState } from "../flow/index.js";
 import { contextSpellSeam } from "../trait/spell-seam.js";
 import { borgSimulatePower } from "../trait/simulate.js";
 import { defaultSpellSeam } from "../trait/config.js";
+import { buildStoreDeps, buildThinkSession } from "../think-session.js";
+import { packSlots } from "../store/store.js";
 
 const SCENARIO: Scenario = {
   player: { grid: { x: 5, y: 5 }, depth: 3 },
@@ -121,6 +124,22 @@ describe("remembered terrain through the API 2 bridge (#415)", () => {
 });
 
 describe("the bridge", () => {
+  it("uses composed pack and home capacities for equipment decisions", async () => {
+    const game = fakeGame({ engine: { core: Core } });
+    game.mod.content.records = async (file) => ({ ok: true, value: file === "constants" ? [{
+      "carry-cap": [{ label: "pack-size", value: 30 }],
+      store: [{ label: "inven-max", value: 40 }],
+    }] : [] });
+    const bridge = createBridge(game.mod);
+    await bridge.prime();
+    const ctx = { world: new BorgWorld(), view: (await bridge.readWorld())!.view, act: makeFakeActions(), rng: makeBorgRng() };
+    const session = buildThinkSession();
+    session.ctx = ctx;
+    borgNotice(ctx);
+    expect([packSlots(ctx), ctx.world.self.trait[BI.EMPTY], buildStoreDeps(session).storeInvenMax]).toEqual([30, 30, 40]);
+    await bridge.dispose();
+  });
+
   it("will not prime without an engine, and says so", async () => {
     const game = fakeGame({ scenario: SCENARIO });
     (game.mod as { engine?: unknown }).engine = undefined;
@@ -166,6 +185,49 @@ describe("the bridge", () => {
     const world = (await bridge.readWorld())!;
     expect(world.view.messages?.()).toEqual(["It bites you.", "You feel better."]);
     expect(world.view.messages?.()).toEqual([]);
+  });
+
+  it("discards pending reactions when a character dies", async () => {
+    const game = fakeGame({ scenario: SCENARIO, engine: { core: Core } });
+    const bridge = createBridge(game.mod);
+    await bridge.prime(async () => {});
+    const message = game.listeners.get("message") as unknown as (event: { text: string }) => void;
+    const end = game.listeners.get("run-end") as unknown as (event: Api2RunEndEvent) => Promise<void>;
+    const world = (await bridge.readWorld())!;
+    message({ text: "It bites you." });
+    await end({ report: { outcome: "death" }, key: null } as Api2RunEndEvent);
+    expect(world.view.messages?.()).toEqual([]);
+    await bridge.dispose();
+  });
+
+  it("discards birth messages again after death on the same bridge", async () => {
+    const game = fakeGame({ scenario: SCENARIO, engine: { core: Core } });
+    Object.assign(game.mod.meta, { newCharacter: true });
+    const bridge = createBridge(game.mod);
+    await bridge.prime(async () => {});
+    const message = game.listeners.get("message") as unknown as (event: { text: string }) => void;
+    const end = game.listeners.get("run-end") as unknown as (event: Api2RunEndEvent) => Promise<void>;
+    message({ text: "First birth message." });
+    expect((await bridge.readWorld())!.view.messages?.()).toEqual([]);
+    await end({ report: { outcome: "death" }, key: null } as Api2RunEndEvent);
+    message({ text: "Second birth message." });
+    expect((await bridge.readWorld())!.view.messages?.()).toEqual([]);
+    message({ text: "It bites you." });
+    expect((await bridge.readWorld())!.view.messages?.()).toEqual(["It bites you."]);
+    await bridge.dispose();
+  });
+
+  it.each([true, false])("drops the first message batch only after birth (new=%s)", async (newCharacter) => {
+    const game = fakeGame({ scenario: SCENARIO, engine: { core: Core } });
+    Object.assign(game.mod.meta, { newCharacter });
+    const bridge = createBridge(game.mod);
+    await bridge.prime();
+    const message = game.listeners.get("message") as unknown as (event: { text: string }) => void;
+    message({ text: "Pending message at launch." });
+    expect((await bridge.readWorld())!.view.messages?.()).toEqual(newCharacter ? [] : ["Pending message at launch."]);
+    message({ text: "It bites you." });
+    expect((await bridge.readWorld())!.view.messages?.()).toEqual(["It bites you."]);
+    await bridge.dispose();
   });
 
   it("stops listening on dispose", async () => {
@@ -532,6 +594,23 @@ describe("the gear signature", () => {
 
 
 describe("default monster symbols through the API 2 bridge", () => {
+  it.each([["Itangast the Fire Drake", "ancient dragon", true], ["ancient dragon statue", "golem", false]] as const)(
+    "checks the bound race family of %s", async (race, family, scary) => {
+      const game = fakeGame({ scenario: {
+        player: { grid: { x: 5, y: 5 }, depth: 40, level: 40 },
+        monsters: [{ grid: { x: 6, y: 5 }, race, raceIndex: 42 }],
+      }, engine: { core: Core } });
+      game.mod.content.records = async (file) => ({ ok: true, value: file === "monster" ? [{ name: race, base: family }] : [] });
+      game.mod.content.boundRecords = async (file) => ({ ok: true, value: file === "monster" ? [
+        { index: 42, name: race, key: "test-race", owner: "test" },
+      ] : [] });
+      const bridge = createBridge(game.mod);
+      await bridge.prime();
+      const borg = createBorg({ resolvers: makeCoreResolvers(bridge.resolverInput()) });
+      borg.controller((await bridge.readWorld())!.view, makeFakeActions());
+      expect(borg.world.facts.scaryGuyOnLevel).toBe(scary);
+      await bridge.dispose();
+    });
   it.each([true, false])("resolves inherited and overridden symbols by bound index with truth=%s", async (truth) => {
     const game = fakeGame({ scenario: { monsters: [
       { grid: { x: 6, y: 5 }, raceIndex: 42, glyph: "!" },

@@ -66,6 +66,15 @@ describe("the race/class frame from the game's records", () => {
 });
 
 describe("borg_notice with the frame (borg-trait.c:1795-1834)", () => {
+  it.each([["RES_ACID[1]", 1], ["RES_FIRE[1]", 0], ["RES_ACID[-1]", 0]] as const)(
+    "credits racial acid resistance from %s only", (value, expected) => {
+      const ctx = character("Human", "Warrior", false);
+      ctx.frame = () => frameFromRecords({ values: [value] }, named(CLASSES, "Warrior"));
+      borgNotice(ctx);
+      expect(ctx.world.self.trait[BI.RACID]).toBe(expected);
+    },
+  );
+
   it("indexes each stat after the race and class adjustments", () => {
     const ctx = character("Human", "Warrior", true);
     borgNotice(ctx);

@@ -185,7 +185,7 @@ function auxBless(ctx: BorgContext, fs: FightState, p1: number): number {
 /* ---- speed (defend.c:242) ---- */
 function auxSpeed(ctx: BorgContext, fs: FightState, p1: number): number {
   let fa = 25;
-  if (ctx.world.self.temp.fast) return 0;
+  if (ctx.world.self.temp.fast || ctx.world.self.temp.sprint) return 0;
   if (screwed(ctx)) return 0;
   fa = scaleFail(ctx, p1, 25);
 
@@ -196,7 +196,15 @@ function auxSpeed(ctx: BorgContext, fs: FightState, p1: number): number {
   if (!borgSlot(ctx, TV.POTION, SVAL.potion.speed!) && !speedStaff && !speedRod && !speedSpell && !haste) return 0;
   const goodSpeed = speedRod || speedSpell || speedStaff || haste;
 
-  let p2 = withTemp(ctx, ["fast"], [true], () => borgDanger(ctx, ctx.world.self.c.y, ctx.world.self.c.x, 1, true, false));
+  const danger = getDangerGlobals(ctx.world);
+  const savedFast = danger.fakeFast;
+  let p2: number;
+  danger.fakeFast = true;
+  try {
+    p2 = borgDanger(ctx, ctx.world.self.c.y, ctx.world.self.c.x, 1, true, false);
+  } finally {
+    danger.fakeFast = savedFast;
+  }
   if (ctx.world.facts.scaryGuyOnLevel) p2 = idiv(p2 * 3, 10);
   if (goodSpeed && fs.fightingUnique) p2 = idiv(p2 * 7, 10);
   if (fs.fightingSummoner && fs.fightingUnique) p2 = idiv(p2 * 7, 10);
@@ -690,7 +698,8 @@ function auxBanishment(ctx: BorgContext, fs: FightState, p1: number): number {
 function auxInviso(ctx: BorgContext, fs: FightState, p1: number): number {
   const fa = 25;
   if (trait(ctx, BI.ISFORGET) || trait(ctx, BI.ISBLIND) || trait(ctx, BI.ISCONFUSED) || ctx.world.self.temp.seeInv) return 0;
-  if (ctx.world.clock > ctx.world.self.temp.needSeeInvis + 5) return 0;
+  // borg_defend_aux_inviso (5cea6de0a) can answer an unseen hit for 45 decisions.
+  if (ctx.world.clock - ctx.world.self.temp.needSeeInvis > 45) return 0;
   if (p1 > av(ctx) * 2) return 0;
   if (
     !borgSlot(ctx, TV.POTION, SVAL.potion.detect_invis!) &&
@@ -699,14 +708,17 @@ function auxInviso(ctx: BorgContext, fs: FightState, p1: number): number {
     !borgEquipsStaffFail(ctx, SVAL.staff.detect_evil!) &&
     !borgSpellOkayFail(ctx, Spell.SENSE_INVISIBLE, fa) &&
     !borgSpellOkayFail(ctx, Spell.DETECTION, fa) &&
+    !borgSpellOkayFail(ctx, Spell.REVEAL_MONSTERS, fa) &&
     !borgEquipsItem(ctx, "act_detect_invis", true) &&
     !borgEquipsItem(ctx, "act_detect_evil", true)
   )
     return 0;
   if (!lit(ctx)) return 0;
   if (fs.simulate) return 10;
+  // borg_defend_aux_inviso (775d7683b): Detection can reveal the attacker too.
   fs.pending =
     borgSpellFail(ctx, Spell.REVEAL_MONSTERS, fa) ||
+    borgSpellFail(ctx, Spell.DETECTION, fa) ||
     borgReadScroll(ctx, SVAL.scroll.detect_invis!) ||
     borgUseStaff(ctx, SVAL.staff.detect_invis!) ||
     borgUseStaff(ctx, SVAL.staff.detect_evil!) ||
@@ -734,7 +746,8 @@ function auxInviso(ctx: BorgContext, fs: FightState, p1: number): number {
 /* ---- light beam to spot lurkers (defend.c:2740) ---- */
 function auxLbeam(ctx: BorgContext, fs: FightState, p1: number): number {
   if (screwed(ctx)) return 0;
-  if (ctx.world.clock > ctx.world.self.temp.needSeeInvis + 2) return 0;
+  // borg_defend_aux_lbeam (c7f6229ac) leaves recent threats to immediate detection.
+  if (ctx.world.clock - ctx.world.self.temp.needSeeInvis < 48) return 0;
   const y = ctx.world.self.c.y;
   const x = ctx.world.self.c.x;
   const f = (yy: number, xx: number) => borgCaveFloorBold(ctx.world, yy, xx);

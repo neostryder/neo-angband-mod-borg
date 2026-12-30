@@ -501,8 +501,8 @@ export function borgThinkDungeonLight(
 
   const noLight = !T(ctx, BI.LIGHT);
   if (noLight && T(ctx, BI.CDEPTH) >= 1) {
-    /* The recall countdown advances during nine turns of rest (borg-think-dungeon-util.c:164-170). */
-    if (w.self.goal.recalling) return ctx.act.rest(9);
+    /* borg_caution (f51461807) keeps Recall waits safe even when the light is out. */
+    if (w.self.goal.recalling && !T(ctx, BI.ISPOISONED) && !T(ctx, BI.ISCUT)) return ctx.act.rest(9);
 
     /* Wear stuff and see if it glows (util:172). */
     const wear = borgWearStuff(ctx, deps);
@@ -700,7 +700,7 @@ export function borgThinkDungeon(
   const dg = getDangerGlobals(w);
   const itemDeps = buildItemDeps(session);
 
-  /* HACK: clock-wrap guards (:1178, :1209). */
+  /* borg_think_dungeon (5cea6de0a) only uses the run clock for the wrap guards. */
   if (
     (w.clock >= 12000 && w.clock <= 12025) ||
     (w.clock >= 25000 && w.clock <= 25025)
@@ -708,6 +708,8 @@ export function borgThinkDungeon(
     w.resetLevel = true;
     return ctx.act.hold();
   }
+
+  if (w.clock >= 0x7fffffff - 3000) return null;
 
   /* if standing on something valueless, destroy it (:1205). Not ported (needs
    * the ignore subsystem); yields. */
@@ -722,9 +724,6 @@ export function borgThinkDungeon(
     const cmd = borgPickUpHere(ctx, session);
     if (cmd) return cmd;
   }
-
-  /* Prevent clock overflow -> panic (:1209): yield to a human. */
-  if (w.clock >= 30000) return null;
 
   /* Boredom leaving/fleeing (:1247). */
   if (w.clock - st.borgBegan >= 10000) {
@@ -756,13 +755,7 @@ export function borgThinkDungeon(
     g.fleeing = true;
   }
 
-  /* Count awake breeders (:1352). */
-  let breeders = 0;
-  const facts = getDangerGlobals(w).resolveFacts;
-  for (const [i, k] of w.kills.entries()) {
-    if (!k.awake) continue;
-    if (facts(ctx, i).flags.has("MULTIPLY")) breeders += 1;
-  }
+  const breeders = w.facts.breederCount;
   if (breeders >= 3) w.facts.breederLevel = true;
 
   /* Caution from breeders (:1376). */
@@ -770,7 +763,8 @@ export function borgThinkDungeon(
     breeders >= Math.min(T(ctx, BI.CLEVEL) + 2, 5) &&
     (T(ctx, BI.RECALL) <= 0 || T(ctx, BI.CLEVEL) < 35)
   ) {
-    if (!g.ignoring && w.clock >= 2500) g.ignoring = true;
+    // borg_check_breeders (5cea6de0a) waits 2500 decisions on this level.
+    if (!g.ignoring && w.clock - st.borgBegan >= 2500) g.ignoring = true;
     g.leaving = true;
     g.fleeing = true;
   }
@@ -1335,6 +1329,7 @@ export function borgThinkDungeon(
   /*** Wait for recall (:2089) ***/
   if (
     g.recalling &&
+    !T(ctx, BI.ISPOISONED) && !T(ctx, BI.ISCUT) &&
     borgDanger(ctx, self.c.y, self.c.x, 1, true, false) <= 0
   ) {
     /* Recall waits last nine turns (borg-think-dungeon.c:2090-2099). */
@@ -1344,7 +1339,7 @@ export function borgThinkDungeon(
   /*** Nothing to do ***/
 
   /* A stuck Borg re-explores and shops again (borg-think-dungeon.c:2111-2113). */
-  if ((T(ctx, BI.CDEPTH) === 0 && w.clock - st.borgBegan > 800) || w.clock > 28000)
+  if ((T(ctx, BI.CDEPTH) === 0 && w.clock - st.borgBegan > 800) || w.clock - st.borgBegan > 28000)
     w.resetLevel = true;
 
   /* Not allowed to retreat for 5 rounds (:2116). */

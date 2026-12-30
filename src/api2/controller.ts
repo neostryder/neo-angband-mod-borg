@@ -76,6 +76,7 @@ export function promptAnswer(prompt: Api2Prompt, resetRecallDepth = false, itemC
 
 /** The decision code: the Borg's controller and the undo for the counters a decision moves. */
 export interface Decider {
+  resetLevel?(): void;
   readonly controller: AgentController;
   rewind(): void;
   /** Drop what the Borg's own map believes about one grid, so the next decision treats it as unknown. */
@@ -119,6 +120,7 @@ export function createTick(bridge: Bridge, borg: Decider): Tick {
   let lastScene = "";
   let lastCommand = "";
   let stalls = 0;
+  let lastLevel: { id: number; depth: number } | undefined;
   return async (mod, input) => {
     bridge.setInput(input);
     if (input.prompt !== null) {
@@ -128,6 +130,12 @@ export function createTick(bridge: Bridge, borg: Decider): Tick {
     if (input.phase !== "play" && input.phase !== "store") return;
     const world = await bridge.readWorld();
     if (world === null) return;
+    if (world.levelId !== undefined) {
+      const depth = world.view.player().depth;
+      // reincarnate_borg (99a04bf69) invalidates town memory even when depth stays zero.
+      if (lastLevel && lastLevel.id !== world.levelId && lastLevel.depth === depth) borg.resetLevel?.();
+      lastLevel = { id: world.levelId, depth };
+    }
 
     let facade = createActFacade();
     /* An unidentified store still needs an exit command because borg_think dispatches by screen. */

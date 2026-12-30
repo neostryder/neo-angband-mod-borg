@@ -205,6 +205,7 @@ export function defaultHomeSeam(): BorgHomeSeam {
 export interface BorgFrame {
   /** race->r_adj + class->c_adj per stat (STAT order), for the used-stat calc. */
   statAdj?: readonly number[];
+  acidResistance?: boolean;
   /** player->obj_k->modifiers[OBJ_MOD_*+i] knowledge mask per stat (0/1). */
   statKnown?: readonly number[];
   /** player->player_hp[lev-1] - cumulative rolled HP at the current level. */

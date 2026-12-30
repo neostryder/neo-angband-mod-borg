@@ -1,6 +1,1192 @@
 // borg - generated from plugin.ts by neo-angband-mod-build
 // (@rpgm-tools/neo-angband-mod-sdk). Edit the TypeScript source, not this file.
 
+// src/rng.ts
+var Rng = class {
+  value;
+  constructor(seed) {
+    this.value = seed >>> 0;
+  }
+  reseed(seed) {
+    this.value = seed >>> 0;
+  }
+  randint0(m) {
+    if (m > 268435456) throw new RangeError(`Rand_div: m must be <= 0x10000000, got ${m}`);
+    if (m <= 1) return 0;
+    const n = Math.trunc(268435456 / m);
+    for (; ; ) {
+      this.value = Math.imul(this.value, 1103515245) + 12345 >>> 0;
+      const r = Math.trunc((this.value >>> 4 & 268435455) / n);
+      if (r < m) return r;
+    }
+  }
+  randint1(m) {
+    return this.randint0(m) + 1;
+  }
+  randSpread(a, d) {
+    return a + this.randint0(1 + d + d) - d;
+  }
+};
+var BORG_LOCAL_SEED = 12648430;
+function makeBorgRng(seed = BORG_LOCAL_SEED) {
+  return new Rng(seed >>> 0);
+}
+
+// birth-mode.ts
+var BIRTH_MODES = ["manual", "repeat", "random", "constrained"];
+var DEFAULT_BIRTH = { mode: "manual", races: [], classes: [], stats: {}, options: {} };
+function record(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value) ? value : {};
+}
+function names(value) {
+  return Array.isArray(value) ? value.filter((entry) => typeof entry === "string") : [];
+}
+function isMinimum(value) {
+  return typeof value === "number" && Number.isInteger(value) && value >= 10 && value <= 18;
+}
+async function readBirthPreferences(slot) {
+  const saved = await slot.get();
+  if (!saved.ok) return DEFAULT_BIRTH;
+  const birth = record(record(saved.value)["birth"]);
+  const mode = BIRTH_MODES.find((entry) => entry === birth["mode"]);
+  if (!mode) return DEFAULT_BIRTH;
+  return {
+    mode,
+    races: names(birth["races"]),
+    classes: names(birth["classes"]),
+    stats: Object.fromEntries(Object.entries(record(birth["stats"])).filter((entry) => isMinimum(entry[1]))),
+    options: Object.fromEntries(Object.entries(record(birth["options"])).filter((entry) => typeof entry[1] === "boolean"))
+  };
+}
+async function writeBirthPreferences(slot, prefs) {
+  const saved = await slot.get();
+  if (!saved.ok) return false;
+  const result = await slot.set({ ...record(saved.value), birth: {
+    mode: prefs.mode,
+    races: [...prefs.races],
+    classes: [...prefs.classes],
+    stats: { ...prefs.stats },
+    options: { ...prefs.options }
+  } });
+  return result.ok;
+}
+function applyMinimums(session, stats, minimums) {
+  if (!session.reset().ok) return false;
+  for (const [name, minimum] of Object.entries(minimums)) {
+    const index = stats.indexOf(name);
+    if (index === -1) return false;
+    const base = session.draft().stats[index];
+    if (base === void 0) return false;
+    for (let current = base; current < minimum; current++) {
+      if (!session.buy(index).ok) return false;
+    }
+  }
+  return true;
+}
+function presentBirth(session, prefs) {
+  if (prefs.mode === "manual") return false;
+  if (prefs.mode === "repeat") return session.usePrevious().ok && session.accept().ok;
+  const catalogue = session.catalogue();
+  const restricted = prefs.mode === "constrained";
+  const races = catalogue.races.filter((race2) => !restricted || prefs.races.length === 0 || prefs.races.includes(race2.name));
+  const classes = catalogue.classes.filter((cls2) => !restricted || prefs.classes.length === 0 || prefs.classes.includes(cls2.name));
+  if (races.length === 0 || classes.length === 0) return false;
+  if (!catalogue.namePinned && !session.randomName().ok) return false;
+  if (!session.chooseRace(races[0].name).ok || !session.chooseClass(classes[0].name).ok || !session.roll().ok) return false;
+  const seed = session.draft().stats.reduce((value, stat) => Math.imul(value, 31) + stat, 0);
+  const rng = makeBorgRng(seed >>> 0);
+  const race = races[rng.randint0(races.length)];
+  const cls = classes[rng.randint0(classes.length)];
+  if (!session.chooseRace(race.name).ok || !session.chooseClass(cls.name).ok) return false;
+  if (!restricted) return session.roll().ok && session.accept().ok;
+  if (!applyMinimums(session, catalogue.stats, prefs.stats)) return false;
+  for (const [name, value] of Object.entries(prefs.options)) {
+    if (!session.setOption(name, value).ok) return false;
+  }
+  for (; ; ) {
+    const available = session.draft().statCosts.flatMap(({ canBuy }, index) => canBuy ? [index] : []);
+    if (available.length === 0) break;
+    if (!session.buy(available[rng.randint0(available.length)]).ok) break;
+  }
+  return session.accept().ok;
+}
+
+// src/core-api.ts
+var FEAT;
+var TV;
+var RSF;
+var MON_RACE_FLAG_ENTRIES;
+var MON_SPELL_ENTRIES;
+var REST_COMPLETE;
+var REST_ALL_POINTS;
+var bound = false;
+function bindCore(core) {
+  FEAT = core.FEAT;
+  TV = core.TV;
+  RSF = core.RSF;
+  MON_RACE_FLAG_ENTRIES = core.MON_RACE_FLAG_ENTRIES;
+  MON_SPELL_ENTRIES = core.MON_SPELL_ENTRIES;
+  REST_COMPLETE = core.REST_COMPLETE;
+  REST_ALL_POINTS = core.REST_ALL_POINTS;
+  bound = true;
+}
+function coreIsBound() {
+  return bound;
+}
+function racesByIndex(races) {
+  const byRidx = /* @__PURE__ */ new Map();
+  for (const r of races) byRidx.set(r.ridx, r);
+  return byRidx;
+}
+function raceRecord(race) {
+  return {
+    ridx: race.ridx,
+    dChar: race.dChar,
+    flags: raceFlagNames(race),
+    level: race.level,
+    sleep: race.sleep,
+    spellPower: race.spellPower,
+    freqInnate: race.freqInnate,
+    freqSpell: race.freqSpell,
+    hasFriends: race.friends.length > 0 || race.friendsBase.length > 0,
+    blows: raceBlows(race),
+    spells: raceSpellOrdinals(race)
+  };
+}
+function raceFlagNames(race) {
+  const out = /* @__PURE__ */ new Set();
+  for (const f of race.flags) {
+    const entry = MON_RACE_FLAG_ENTRIES[f];
+    if (entry) out.add(entry.name);
+  }
+  return out;
+}
+function raceSpellOrdinals(race) {
+  const out = [];
+  for (const f of race.spellFlags) {
+    if (MON_SPELL_ENTRIES[f]) out.push(f);
+  }
+  out.sort((a, b) => a - b);
+  return out;
+}
+function raceBlows(race) {
+  return race.blows.map((b) => {
+    const rv = b.dice ? b.dice.randomValue() : null;
+    return {
+      dice: rv ? rv.dice : 0,
+      sides: rv ? rv.sides : 0,
+      effect: b.effect.name
+    };
+  });
+}
+function artifactActivation(objects, name) {
+  return objects.findArtifact(name)?.activation ?? null;
+}
+function egoActivation(objects, name) {
+  return objects.findEgo(name)?.activation ?? null;
+}
+function kindActivation(objects, tval, sval) {
+  return objects.lookupKind(tval, sval)?.activation ?? null;
+}
+function kindPrice(objects, state, tval, sval) {
+  const kind = objects.lookupKind(tval, sval);
+  if (!kind) return null;
+  return { cost: kind.cost ?? 0, aware: kind.aware ?? state?.isAware?.(kind) ?? false };
+}
+function shopnumHere(state) {
+  return state.chunk.feature(state.actor.grid).shopnum;
+}
+function rememberedCell(cell) {
+  if (!cell) return cell;
+  const host = cell;
+  if (host.knownFeat === void 0) return cell;
+  const known = host.knownFeat >= 0;
+  return {
+    ...cell,
+    feat: known ? host.knownFeat : 0,
+    passable: known && host.knownPassable === true,
+    glow: cell.inView && cell.glow
+  };
+}
+function borgView(host) {
+  const view = {
+    // view: vitals, stats, status, depth and grid. API 2: view.player(). Speed, to-hit and AC here come
+    // from the live derive, so a worn rune the player has not learned still moves them. KnownPlayer
+    // shows the known values.
+    player: () => host.player(),
+    // view: the level's width and height. API 2: KnownLevel width/height.
+    mapBounds: () => host.mapBounds(),
+    // view: the pack, each item from its known twin. API 2: view.world().inventory.
+    inventory: () => host.inventory(),
+    // borg-junk.c:1189 scans quiver slots; inventory also includes these handles.
+    quiver: () => host.quiver?.() ?? [],
+    // view: worn gear by slot, each item from its known twin. API 2: view.world().equipment.
+    equipment: () => host.equipment(),
+    // view: objects remembered exactly on a grid, from their known twins. API 2: KnownLevel cell objects.
+    // The list is the live pile filtered by memory, so an object taken since it was seen drops out.
+    floorItems: (x, y) => host.floorItems(x, y),
+    // view: messages since the previous decision. API 2: the `message` event.
+    messages: () => host.messages(),
+    // view: the live stock of every town store, readable even from the dungeon. API 2
+    // view.world().stores hands over the same data, which keeps this a view read. Upstream's borg only
+    // knew the stock it saw on its last visit.
+    stores: () => host.stores(),
+    // view: the class's books and spells, with fail rates. API 2: view.world().spellbooks.
+    spellbooks: () => host.spellbooks(),
+    // view: the bound game constants (z_info). API 2: no call; a content lookup or a meta field.
+    constants: () => host.constants(),
+    // truth: perceived monsters only, with exact hp/maxHp, current speed, sleep/fear/confusion/stun
+    // timers, and every race flag and spell, learned or not. API 2: truth.monsters(), which also lists
+    // unseen monsters and has no "perceived" flag to filter them by.
+    monsters: () => host.monsters(),
+    // view: one grid, read through rememberedCell. On a host that reports knownFeat, feat and passable
+    // come from what the player remembers (an undiscovered hidden door reads as granite, a door changed
+    // out of sight keeps its old state) and glow counts only while the grid is in view. A host without
+    // knownFeat passes the live grid through, where those fields are truth. known, inView, monster,
+    // objectCount and trap follow what the player sees. API 2: view.world() map cells.
+    cell: (x, y) => rememberedCell(host.cell(x, y))
+  };
+  const simulate = host.simulateLoadout;
+  if (simulate) {
+    view.simulateLoadout = (change) => simulate.call(host, change);
+  }
+  return view;
+}
+function borgActions(host) {
+  return {
+    move: (...a) => host.move(...a),
+    melee: (...a) => host.melee(...a),
+    hold: (...a) => host.hold(...a),
+    rest: (...a) => host.rest(...a),
+    descend: (...a) => host.descend(...a),
+    ascend: (...a) => host.ascend(...a),
+    tunnel: (...a) => host.tunnel(...a),
+    open: (...a) => host.open(...a),
+    close: (...a) => host.close(...a),
+    disarm: (...a) => host.disarm(...a),
+    quaff: (...a) => host.quaff(...a),
+    read: (...a) => host.read(...a),
+    eat: (...a) => host.eat(...a),
+    wear: (...a) => host.wear(...a),
+    takeoff: (...a) => host.takeoff(...a),
+    drop: (...a) => host.drop(...a),
+    pickup: (...a) => host.pickup(...a),
+    aimWand: (...a) => host.aimWand(...a),
+    zapRod: (...a) => host.zapRod(...a),
+    useStaff: (...a) => host.useStaff(...a),
+    activate: (...a) => host.activate(...a),
+    fire: (...a) => host.fire(...a),
+    throw: (...a) => host.throw(...a),
+    cast: (...a) => host.cast(...a),
+    // Sets the game's target at once, outside any command. API 2: act.submit(token, { kind: "target", midx }).
+    setTargetMonster: (...a) => host.setTargetMonster(...a),
+    // Sets the game's target at once, outside any command. API 2: act.submit(token, { kind: "target", x, y }).
+    setTargetLocation: (...a) => host.setTargetLocation(...a),
+    shopBuy: (...a) => host.shopBuy(...a),
+    shopSell: (...a) => host.shopSell(...a),
+    shopExit: (...a) => host.shopExit(...a),
+    raw: (...a) => host.raw(...a)
+  };
+}
+function hostController(decide) {
+  return (view, act) => decide(borgView(view), borgActions(act));
+}
+
+// src/api2/caches.ts
+var RaceBook = class {
+  records = /* @__PURE__ */ new Map();
+  missing = /* @__PURE__ */ new Set();
+  get(ridx) {
+    return this.records.get(ridx);
+  }
+  /** Read the races of these indexes that are not known yet. */
+  async ensure(truth, indexes) {
+    const wanted = [...new Set(indexes)].filter((index) => !this.records.has(index) && !this.missing.has(index));
+    await Promise.all(
+      wanted.map(async (index) => {
+        const race = await truth.race(index);
+        if (race === null) {
+          this.missing.add(index);
+          return;
+        }
+        this.records.set(index, {
+          ridx: race.ridx,
+          flags: new Set(race.flags),
+          level: race.level,
+          sleep: race.sleep,
+          spellPower: race.spellPower,
+          freqInnate: race.freqInnate,
+          freqSpell: race.freqSpell,
+          hasFriends: race.hasFriends,
+          blows: race.blows.map((blow) => ({ dice: blow.dice, sides: blow.sides, effect: blow.effect })),
+          spells: [...race.spells].sort((a, b) => a - b)
+        });
+      })
+    );
+  }
+};
+var ActivationBook = class {
+  names = /* @__PURE__ */ new Map();
+  artifact(name) {
+    return this.names.get(`a:${name}`) ?? null;
+  }
+  ego(name) {
+    return this.names.get(`e:${name}`) ?? null;
+  }
+  kind(tval, sval) {
+    return this.names.get(`k:${String(tval)}:${String(sval)}`) ?? null;
+  }
+  /** Hypothetical equipment needs activation identities even when the item has never been worn. */
+  async ensure(api, items) {
+    const asks = /* @__PURE__ */ new Map();
+    for (const item of items) {
+      if (item === null || !item.activation) continue;
+      if (item.artifact && item.artifactName) asks.set(`a:${item.artifactName}`, { artifact: item.artifactName });
+      if (item.ego && item.egoName) asks.set(`e:${item.egoName}`, { ego: item.egoName });
+      asks.set(`k:${String(item.tval)}:${String(item.sval)}`, { tval: item.tval, sval: item.sval });
+    }
+    await Promise.all(
+      [...asks].filter(([key]) => !this.names.has(key)).map(async ([key, ref]) => {
+        const result = await api.content.activation(ref);
+        if (!result.ok) return;
+        this.names.set(key, result.value === null ? null : { name: result.value.name });
+      })
+    );
+  }
+};
+var SIMULATIONS_PER_ROUND = 48;
+var LoadoutBook = class {
+  gear = "";
+  answers = /* @__PURE__ */ new Map();
+  asked = /* @__PURE__ */ new Set();
+  wanted = /* @__PURE__ */ new Map();
+  /** Start a decision over this set of gear. */
+  begin(gear) {
+    if (gear === this.gear) return;
+    this.gear = gear;
+    this.answers.clear();
+    this.asked.clear();
+    this.wanted.clear();
+  }
+  /** How many answered questions the cache holds, for the log. */
+  get size() {
+    return this.answers.size;
+  }
+  /** Whether the last decision asked something the cache could not answer. */
+  get pending() {
+    return this.wanted.size > 0;
+  }
+  /** The answer for a change, or null while it is being read. */
+  answer(change) {
+    const key = JSON.stringify(change);
+    const base = this.answers.get("{}");
+    if (key !== "{}" && base === void 0) this.want("{}", {});
+    const hit = this.answers.get(key);
+    if (hit === void 0) {
+      this.want(key, change);
+      return null;
+    }
+    return key === "{}" || base !== void 0 ? hit : null;
+  }
+  want(key, change) {
+    if (this.asked.has(key)) return;
+    this.wanted.set(key, change);
+  }
+  /** Read the recorded questions from the game, up to a round's worth. Returns how many answers arrived. */
+  async settle(api, convert) {
+    const round = [...this.wanted].slice(0, SIMULATIONS_PER_ROUND);
+    const gear = this.gear;
+    for (const [key] of round) {
+      this.wanted.delete(key);
+      this.asked.add(key);
+    }
+    let arrived = 0;
+    await Promise.all(
+      round.map(async ([key, change]) => {
+        const result = await api.view.simulateLoadout(change);
+        if (!result.ok || gear !== this.gear) return;
+        this.answers.set(key, convert(result.value));
+        arrived += 1;
+      })
+    );
+    return arrived;
+  }
+};
+function gearSignature(inventory, equipment2, stores, player) {
+  const one = (item) => item === null ? "-" : `${String(item.handle)}:${item.kindKey}:${String(item.number)}:${String(item.toH)}:${String(item.toD)}:${String(item.toA)}`;
+  const stock = stores.map((store2) => `${String(store2.feat)}[${store2.stock.map(one).join(",")}]`).join(";");
+  return `${inventory.map(one).join(",")}|${equipment2.map(one).join(",")}|${stock}|${String(player?.level ?? 0)}|${String(player?.shopnum ?? -1)}`;
+}
+
+// src/api2/feed.ts
+async function watchMessages(api) {
+  let batch = [];
+  const result = await api.events.on("message", (event) => {
+    batch.push(event.text);
+  });
+  const subscription = result.ok ? result.value : null;
+  return {
+    drain: () => {
+      const out = batch;
+      batch = [];
+      return out;
+    },
+    stop: async () => {
+      if (subscription !== null) await api.events.off(subscription);
+    }
+  };
+}
+
+// src/trait/frame.ts
+var STAT_KEYS = ["str", "int", "wis", "dex", "con"];
+function statsOf(record2) {
+  const stats = record2?.["stats"];
+  const obj = stats !== null && typeof stats === "object" && !Array.isArray(stats) ? stats : {};
+  return STAT_KEYS.map((key) => typeof obj[key] === "number" ? obj[key] : 0);
+}
+function frameFromRecords(race, cls) {
+  const r = statsOf(race);
+  const c = statsOf(cls);
+  const frame = { statAdj: r.map((v, i) => v + (c[i] ?? 0)) };
+  const values = race?.["values"];
+  if (Array.isArray(values)) {
+    for (const value of values) {
+      const acid = typeof value === "string" ? /^RES_ACID\[(-?\d+)\]$/u.exec(value) : null;
+      if (acid) frame.acidResistance = Number(acid[1]) > 0;
+    }
+  }
+  const magic = cls?.["magic"];
+  if (magic !== null && typeof magic === "object" && !Array.isArray(magic)) {
+    const m = magic;
+    let total = 0;
+    for (const book of Array.isArray(cls?.["book"]) ? cls["book"] : []) {
+      if (book === null || typeof book !== "object" || Array.isArray(book)) continue;
+      const spells = book["spell"];
+      if (Array.isArray(spells)) total += spells.length;
+    }
+    return {
+      ...frame,
+      ...typeof m["first"] === "number" ? { spellFirst: m["first"] } : {},
+      ...typeof m["weight"] === "number" ? { spellWeight: m["weight"] } : {},
+      totalSpells: total
+    };
+  }
+  return { ...frame, totalSpells: 0 };
+}
+function frameBook(races, classes) {
+  const byName = (records) => new Map(records.filter((r) => typeof r["name"] === "string").map((r) => [r["name"], r]));
+  const raceRecords = byName(races);
+  const classRecords = byName(classes);
+  const memo = /* @__PURE__ */ new Map();
+  return (race, cls) => {
+    const key = `${race}\0${cls}`;
+    const cached = memo.get(key);
+    if (cached !== void 0) return cached;
+    const r = raceRecords.get(race);
+    const c = classRecords.get(cls);
+    const frame = r && c ? frameFromRecords(r, c) : null;
+    memo.set(key, frame);
+    return frame;
+  };
+}
+
+// src/api2/records.ts
+async function valueOf(call) {
+  const result = await call;
+  return result.ok ? result.value : null;
+}
+function recordFlags(value) {
+  const lines = Array.isArray(value) ? value : value === void 0 ? [] : [value];
+  const names2 = /* @__PURE__ */ new Set();
+  for (const line of lines) {
+    if (typeof line !== "string") continue;
+    for (const name of line.split("|")) {
+      const trimmed = name.trim();
+      if (trimmed !== "") names2.add(trimmed);
+    }
+  }
+  return names2;
+}
+function joined(value) {
+  return Array.isArray(value) ? value.filter((line) => typeof line === "string").join("") : "";
+}
+async function trapKinds(api) {
+  const records = await valueOf(api.content.records("trap")) ?? [];
+  return records.map((record2) => recordFlags(record2["flags"]).has("TRAP"));
+}
+async function blowActions(api) {
+  const records = await valueOf(api.content.records("blow_methods")) ?? [];
+  const out = [];
+  for (const record2 of records) {
+    const act = record2["act"];
+    if (!Array.isArray(act)) continue;
+    for (const line of act) if (typeof line === "string") out.push(line);
+  }
+  return out;
+}
+async function spellMessages(api) {
+  const records = await valueOf(api.content.records("monster_spell")) ?? [];
+  const table = RSF;
+  const out = [];
+  for (const record2 of records) {
+    const name = record2["name"];
+    const index = typeof name === "string" ? table[name] : void 0;
+    if (index === void 0) continue;
+    const level = (rec) => ({ message: joined(rec["message-vis"]), blindMessage: joined(rec["message-invis"]), missMessage: joined(rec["message-miss"]) });
+    const cutoffs = Array.isArray(record2["power-cutoff"]) ? record2["power-cutoff"] : [];
+    out.push({
+      index,
+      levels: [level(record2), ...cutoffs.filter((cut) => cut !== null && typeof cut === "object" && !Array.isArray(cut)).map(level)]
+    });
+  }
+  return out;
+}
+async function kindCosts(api) {
+  const records = await valueOf(api.content.records("object")) ?? [];
+  return records.map((record2) => typeof record2["cost"] === "number" ? record2["cost"] : 0);
+}
+async function monsterIdentities(api) {
+  const [races, bases, bound2] = await Promise.all([
+    valueOf(api.content.records("monster")),
+    valueOf(api.content.records("monster_base")),
+    valueOf(api.content.boundRecords("monster"))
+  ]);
+  const baseSymbols = new Map((bases ?? []).map((base) => [base["name"], base["glyph"]]));
+  const byName = /* @__PURE__ */ new Map();
+  for (const race of races ?? []) {
+    const name = race["name"];
+    const base = race["base"];
+    const symbol = race["glyph"] ?? baseSymbols.get(base);
+    if (typeof name === "string" && !byName.has(name)) byName.set(name, {
+      ...typeof symbol === "string" ? { symbol } : {},
+      ...typeof base === "string" ? { base } : {}
+    });
+  }
+  const identities = /* @__PURE__ */ new Map();
+  for (const race of bound2 ?? []) {
+    const identity = byName.get(race.name);
+    if (identity !== void 0) identities.set(race.index, identity);
+  }
+  return identities;
+}
+var ITEM_ANALYZERS = /* @__PURE__ */ new WeakMap();
+function itemAnalyzer(api) {
+  const cached = ITEM_ANALYZERS.get(api.content);
+  if (cached) return cached;
+  const read = async () => {
+    const [objects, egos, artifacts, properties] = await Promise.all([
+      valueOf(api.content.records("object")),
+      valueOf(api.content.records("ego_item")),
+      valueOf(api.content.records("artifact")),
+      valueOf(api.content.records("object_property"))
+    ]);
+    const byName = (records) => {
+      const names2 = /* @__PURE__ */ new Map();
+      for (const record2 of records ?? []) names2.set(record2["name"], names2.has(record2["name"]) ? null : record2);
+      return names2;
+    };
+    const egoNames = byName(egos);
+    const artifactNames = byName(artifacts);
+    const negative = new Set((properties ?? []).filter((record2) => record2["type"] === "flag" && typeof record2["power"] === "number" && record2["power"] < 0).map((record2) => record2["code"]));
+    const number = (value) => typeof value === "number" ? value : null;
+    const field = (value, key) => value && typeof value === "object" && !Array.isArray(value) ? value[key] : void 0;
+    return (item) => {
+      const index = /^kind:(\d+)$/.exec(item.kindKey);
+      const kind = index ? objects?.[Number(index[1])] : void 0;
+      const ego = egoNames.get(item.egoName);
+      const artifact = artifactNames.get(item.artifactName);
+      const dice = /^(\d+)d(\d+)$/.exec(String(field(kind?.["attack"], "hd") ?? ""));
+      const flags = recordFlags(ego?.["flags"]);
+      return {
+        cost: kind ? number(kind["cost"]) ?? 0 : null,
+        egoCost: ego ? number(field(ego["info"], "cost")) ?? 0 : null,
+        artifactCost: artifact ? number(artifact["cost"]) ?? 0 : null,
+        dd: dice ? Number(dice[1]) : item.dd,
+        ds: dice ? Number(dice[2]) : item.ds,
+        cursed: item.curses.length > 0 || item.flags.some((flag) => negative.has(flag)),
+        oneRing: artifact ? artifact["act"] === "BIZARRE" : item.artifactName === "'The One Ring'",
+        randomPower: item.ego && (!ego || ["RAND_POWER", "RAND_SUSTAIN", "RAND_BASE_RES", "RAND_HI_RES", "RAND_RES_POWER"].some((flag) => flags.has(flag))),
+        effects: (Array.isArray(kind?.["effect"]) ? kind["effect"] : []).map((effect) => ({
+          index: String(field(effect, "eff") ?? ""),
+          subtype: String(field(effect, "type") ?? "")
+        }))
+      };
+    };
+  };
+  const result = read();
+  ITEM_ANALYZERS.set(api.content, result);
+  return result;
+}
+async function magicRecords(api, effects) {
+  const [objects, classes] = await Promise.all([valueOf(api.content.boundRecords("object")), valueOf(api.content.records("class"))]);
+  const kinds = /* @__PURE__ */ new Map();
+  const dungeonBooks = /* @__PURE__ */ new Set();
+  const counts = /* @__PURE__ */ new Map();
+  const spells = /* @__PURE__ */ new Map();
+  const effectAim = new Map(effects.map((effect) => [effect.name, effect.aim]));
+  for (const object of [...objects ?? []].sort((a, b) => a.index - b.index)) {
+    const tval = object.tval;
+    if (tval === void 0) continue;
+    const sval = (counts.get(tval) ?? 0) + 1;
+    counts.set(tval, sval);
+    kinds.set(`${String(tval)}:${object.name}`, { tval, sval });
+  }
+  for (const cls of classes ?? []) {
+    let sidx = 0;
+    for (const book of Array.isArray(cls["book"]) ? cls["book"] : []) {
+      if (book === null || typeof book !== "object" || Array.isArray(book)) continue;
+      if (book["quality"] === "dungeon") dungeonBooks.add(`${String(cls["name"])}:${String(book["name"])}`);
+      for (const spell of Array.isArray(book["spell"]) ? book["spell"] : []) {
+        if (spell === null || typeof spell !== "object" || Array.isArray(spell)) continue;
+        const effect = Array.isArray(spell["effect"]) ? spell["effect"][0] : null;
+        if (effect !== null && typeof effect === "object" && !Array.isArray(effect) && typeof effect["eff"] === "string") {
+          const name = effect["eff"];
+          spells.set(`${String(cls["name"])}:${String(sidx)}`, { name, aim: effectAim.get(name) ?? false });
+        }
+        sidx++;
+      }
+    }
+  }
+  return {
+    bookKind: (tval, name, cls) => {
+      const kind = kinds.get(`${String(tval)}:${name}`) ?? null;
+      return kind === null || cls === void 0 ? kind : { ...kind, dungeon: dungeonBooks.has(`${cls}:${name}`) };
+    },
+    spellEffect: (cls, sidx) => spells.get(`${cls}:${String(sidx)}`) ?? null
+  };
+}
+async function frameRecords(api) {
+  const [races, classes] = await Promise.all([valueOf(api.content.records("p_race")), valueOf(api.content.records("class"))]);
+  if (!races || !classes) return null;
+  return frameBook(races, classes);
+}
+var DEFAULT_CONSTANTS = {
+  moveEnergy: 100,
+  maxSight: 20,
+  maxRange: 20,
+  fleeRange: 5,
+  turnRange: 5,
+  reproMonsterMax: 100,
+  reproMonsterRate: 8,
+  glyphHardness: 550,
+  dayLength: 1e4,
+  foodValue: 100,
+  foodStarve: 100,
+  foodFaint: 400,
+  foodWeak: 800,
+  foodHungry: 1500,
+  allocMonsterChance: 500,
+  storeTurns: 1e3,
+  lifeDrainPercent: 2,
+  levelMonsterMax: 1024,
+  floorSize: 23,
+  maxDepth: 128,
+  stairSkip: 1
+};
+var CONSTANT_SOURCES = {
+  maxSight: ["player", "max-sight"],
+  maxRange: ["player", "max-range"],
+  floorSize: ["carry-cap", "floor-size"],
+  /* borg_best_stuff_aux (54880cec7) follows the composed pack and home limits. */
+  packSize: ["carry-cap", "pack-size"],
+  storeInvenMax: ["store", "inven-max"],
+  maxDepth: ["world", "max-depth"],
+  stairSkip: ["world", "stair-skip"],
+  dayLength: ["world", "day-length"],
+  foodValue: ["player", "food-value"],
+  allocMonsterChance: ["mon-gen", "chance"],
+  storeTurns: ["store", "turns"],
+  lifeDrainPercent: ["mon-play", "life-drain"],
+  levelMonsterMax: ["level-max", "monsters"]
+};
+async function gameConstants(api) {
+  const records = await valueOf(api.content.records("constants")) ?? [];
+  const lookup = (section, label) => {
+    for (const record2 of records) {
+      const entries = record2[section];
+      if (!Array.isArray(entries)) continue;
+      for (const entry of entries) {
+        if (entry !== null && typeof entry === "object" && !Array.isArray(entry) && entry["label"] === label && typeof entry["value"] === "number") return entry["value"];
+      }
+    }
+    return void 0;
+  };
+  const out = { ...DEFAULT_CONSTANTS };
+  for (const [field, source] of Object.entries(CONSTANT_SOURCES)) {
+    const value = lookup(source[0], source[1]);
+    if (value !== void 0) out[field] = value;
+  }
+  return out;
+}
+var TIMED_RECORDS = {
+  blind: "BLIND",
+  confused: "CONFUSED",
+  afraid: "AFRAID",
+  poisoned: "POISONED",
+  cut: "CUT",
+  stun: "STUN",
+  paralyzed: "PARALYZED",
+  fast: "FAST",
+  sprint: "SPRINT",
+  protEvil: "PROTEVIL",
+  hero: "HERO",
+  shero: "SHERO",
+  shield: "SHIELD",
+  stoneskin: "STONESKIN",
+  blessed: "BLESSED",
+  fastcast: "FASTCAST",
+  resAcid: "OPP_ACID",
+  resElec: "OPP_ELEC",
+  resFire: "OPP_FIRE",
+  resCold: "OPP_COLD",
+  resPois: "OPP_POIS",
+  terror: "TERROR",
+  amnesia: "AMNESIA",
+  image: "IMAGE"
+};
+async function gradeFloors(api) {
+  const records = await valueOf(api.content.records("player_timed")) ?? [];
+  const out = /* @__PURE__ */ new Map();
+  for (const record2 of records) {
+    const name = record2["name"];
+    const grades = record2["grade"];
+    if (typeof name !== "string" || !Array.isArray(grades)) continue;
+    const floors = /* @__PURE__ */ new Map();
+    let floor = 1;
+    for (const grade of grades) {
+      if (grade === null || typeof grade !== "object" || Array.isArray(grade)) continue;
+      const label = grade["name"];
+      if (typeof label === "string" && label !== "" && !floors.has(label)) floors.set(label, floor);
+      if (typeof grade["max"] === "number") floor = grade["max"] + 1;
+    }
+    out.set(name, floors);
+  }
+  return out;
+}
+
+// src/api2/truth.ts
+function borgTruth(mod2) {
+  const truth = mod2.truth;
+  if (truth === void 0) return null;
+  return {
+    async perceivedMonsters() {
+      const result = await truth.monsters();
+      return result.ok ? result.value.filter((monster) => monster.perceived) : null;
+    },
+    async race(index) {
+      const result = await truth.race(index);
+      return result.ok ? result.value : null;
+    }
+  };
+}
+
+// src/api2/world.ts
+function writable(value) {
+  return structuredClone(value);
+}
+function playerView(known, floors) {
+  const { status, recall, descent, ...rest } = writable(known);
+  const timed = {};
+  for (const [field, record2] of Object.entries(TIMED_RECORDS)) {
+    const grade = status[field];
+    timed[field] = typeof grade === "string" ? floors.get(record2)?.get(grade) ?? 1 : 0;
+  }
+  return {
+    ...rest,
+    status: {
+      ...timed,
+      food: status.food * 100,
+      fearful: status.fearful,
+      countdown: typeof status.countdown === "number" ? status.countdown : 0
+    },
+    recall: recall ? 1 : 0,
+    descent: descent ? 1 : 0
+  };
+}
+function itemView(item, analyze) {
+  const { charging, fuel, ...rest } = writable(item);
+  const view = { ...rest, timeout: fuel ?? charging };
+  return analyze ? { ...view, borgAnalysis: analyze(view) } : view;
+}
+function storeItemView(item, analyze) {
+  const { index, price } = item;
+  return { ...itemView(item, analyze), index, ...price === void 0 ? {} : { price } };
+}
+var BAND_SHARE = { unhurt: 1, somewhat: 0.8, wounded: 0.42, badly: 0.17, almost: 0.05 };
+function knownMonsterView(monster) {
+  const has2 = (status) => monster.status.includes(status);
+  const maxHp = monster.averageHp !== null && monster.averageHp > 0 ? monster.averageHp : 100;
+  const hp = monster.health === "unhurt" ? maxHp : Math.min(maxHp - 1, Math.max(1, Math.round(maxHp * BAND_SHARE[monster.health])));
+  const view = {
+    id: monster.id,
+    race: monster.race,
+    raceIndex: monster.raceIndex,
+    grid: { x: monster.grid.x, y: monster.grid.y },
+    visible: monster.visible,
+    hp,
+    maxHp,
+    speed: monster.raceSpeed,
+    asleep: has2("asleep"),
+    afraid: has2("afraid"),
+    confused: has2("confused"),
+    stunned: has2("stunned"),
+    level: monster.raceLevel,
+    poisoned: false,
+    raceFlags: [...monster.knownFlags],
+    unique: monster.unique,
+    questGuardian: monster.questGuardian,
+    finalGuardian: monster.finalGuardian,
+    spellFlags: [...monster.knownSpells],
+    knownSpellFlags: [...monster.knownSpells]
+  };
+  if (monster.raceId !== void 0) view.raceId = monster.raceId;
+  if (monster.glyph !== void 0) view.glyph = monster.glyph;
+  return view;
+}
+async function monsterViews(known, reads) {
+  const listed = known.monsters ?? [];
+  if (reads.truth === null) return listed.map(knownMonsterView);
+  const real = await reads.truth.perceivedMonsters();
+  if (real === null) return listed.map(knownMonsterView);
+  const byGrid = /* @__PURE__ */ new Map();
+  for (const monster of listed) byGrid.set(`${String(monster.grid.x)},${String(monster.grid.y)}`, monster);
+  const out = [];
+  for (const monster of real) {
+    const named = byGrid.get(`${String(monster.grid.x)},${String(monster.grid.y)}`);
+    if (named === void 0 || named.raceIndex !== monster.raceIndex) continue;
+    const view = {
+      id: named.id,
+      race: monster.race,
+      raceIndex: monster.raceIndex,
+      grid: { x: monster.grid.x, y: monster.grid.y },
+      visible: monster.visible,
+      hp: monster.hp,
+      maxHp: monster.maxHp,
+      speed: monster.speed,
+      asleep: monster.asleep,
+      afraid: monster.afraid,
+      confused: monster.confused,
+      stunned: monster.stunned,
+      level: monster.level,
+      poisoned: monster.poisoned,
+      raceFlags: [...monster.raceFlags],
+      unique: monster.unique,
+      questGuardian: monster.questGuardian,
+      finalGuardian: monster.finalGuardian,
+      spellFlags: [...monster.spellFlags],
+      knownSpellFlags: [...monster.knownSpellFlags]
+    };
+    if (monster.raceId !== void 0) view.raceId = monster.raceId;
+    if (monster.glyph !== void 0) view.glyph = monster.glyph;
+    out.push(view);
+  }
+  return out;
+}
+function simulationView(floors) {
+  const loadout = (view) => ({
+    player: playerView(view.player, floors),
+    equipment: view.equipment.map((item) => item === null ? null : itemView(item)),
+    inventory: view.inventory.map((item) => itemView(item)),
+    stats: writable(view.stats)
+  });
+  return (simulation) => ({
+    before: loadout(simulation.before),
+    after: loadout(simulation.after),
+    delta: writable(simulation.delta),
+    placements: simulation.placements.map((placement) => ({ slot: placement.slot, worn: itemView(placement.worn), displaced: placement.displaced === null ? null : itemView(placement.displaced) })),
+    unresolved: writable(simulation.unresolved)
+  });
+}
+async function readWorld(api, reads) {
+  const known = await valueOf(api.view.world());
+  if (known === null || known.player === null) return null;
+  const options = typeof api.view.options === "function" ? await valueOf(api.view.options()) : null;
+  const birthRandarts = typeof options?.birth?.birth_randarts === "boolean" ? options.birth.birth_randarts : null;
+  const { statics } = reads;
+  const player = playerView(known.player, statics.floors);
+  const analyze = await itemAnalyzer(api);
+  const adapt = (item) => itemView(item, analyze);
+  const inventory = (known.inventory ?? []).map(adapt);
+  const equipment2 = (known.equipment ?? []).map((item) => item === null ? null : adapt(item));
+  const quiver = (known.quiver ?? []).map(adapt);
+  const floorHere = (known.floorHere ?? []).map(adapt);
+  const monsters = await monsterViews(known, reads);
+  if (reads.truth !== null) await reads.races.ensure(reads.truth, monsters.map((monster) => monster.raceIndex));
+  await reads.activations.ensure(api, [...equipment2, ...inventory, ...(known.stores ?? []).flatMap((store2) => store2.stock.map(adapt))]);
+  reads.loadouts.begin(gearSignature(known.inventory ?? [], known.equipment ?? [], known.stores ?? [], known.player));
+  const width = known.level?.width ?? 0;
+  const height = known.level?.height ?? 0;
+  const cells = /* @__PURE__ */ new Map();
+  for (const cell2 of known.level?.cells ?? []) cells.set(cell2.y * width + cell2.x, cell2);
+  const occupants = /* @__PURE__ */ new Map();
+  for (const monster of monsters) occupants.set(monster.grid.y * width + monster.grid.x, monster.id);
+  const cell = (x, y) => {
+    if (x < 0 || y < 0 || x >= width || y >= height) return null;
+    const occupant = player.grid.x === x && player.grid.y === y ? -1 : occupants.get(y * width + x) ?? 0;
+    const remembered = cells.get(y * width + x);
+    if (remembered === void 0) {
+      return { x, y, feat: 0, passable: false, inView: false, seen: false, known: false, monster: occupant, objectCount: 0, knownObjectCount: 0, glow: false, trap: false, vault: false };
+    }
+    const memory = remembered.remembered;
+    const view2 = {
+      x,
+      y,
+      feat: memory.feat,
+      passable: memory.passable,
+      inView: remembered.visible,
+      seen: remembered.seen,
+      known: true,
+      vault: remembered.vault,
+      monster: occupant,
+      objectCount: memory.objects.length,
+      knownObjectCount: memory.objects.length,
+      /* borg_check_dark_only uses glow; the known view limits it to visible grids. */
+      glow: remembered.visible && remembered.glow,
+      /* The disarm command's own check: a visible trap whose kind is a TRAP and that is not disabled. */
+      trap: memory.traps.some((trap) => !trap.disabled && statics.trapKinds[trap.index] === true)
+    };
+    if (memory.featCode !== void 0) view2.featCode = memory.featCode;
+    return view2;
+  };
+  const kinds = /* @__PURE__ */ new Map();
+  const noteKinds = (items) => {
+    for (const item of items) {
+      const index = /^kind:(\d+)$/.exec(item.kindKey);
+      if (!item.aware || index === null) continue;
+      kinds.set(`${String(item.tval)}:${String(item.sval)}`, { cost: statics.kindCosts[Number(index[1])] ?? 0, aware: true });
+    }
+  };
+  noteKinds(inventory);
+  noteKinds(quiver);
+  noteKinds(floorHere);
+  noteKinds(equipment2.filter((item) => item !== null));
+  const floorOf = (x, y) => (cells.get(y * width + x)?.remembered.items ?? []).map(adapt);
+  for (const remembered of cells.values()) noteKinds((remembered.remembered.items ?? []).map(adapt));
+  const view = {
+    apiVersion: "2.0.0",
+    turn: () => known.turn ?? 0,
+    player: () => writable(player),
+    monsters: () => monsters.map((monster) => writable(monster)),
+    cell,
+    mapBounds: () => ({ width, height }),
+    inventory: () => [...inventory],
+    quiver: () => [...quiver],
+    equipment: () => [...equipment2],
+    floorItems: (x, y) => x === player.grid.x && y === player.grid.y ? [...floorHere] : floorOf(x, y),
+    target: () => known.target === null ? null : { midx: known.target.monster ?? 0, grid: { x: known.target.grid.x, y: known.target.grid.y } },
+    messages: () => reads.messages?.drain() ?? [],
+    stores: () => (known.stores ?? []).map((store2) => ({ ...writable(store2), stock: store2.stock.map((item) => storeItemView(item, analyze)) })),
+    spellbooks: () => (known.spellbooks ?? []).map((book) => writable(book)),
+    constants: () => ({ ...statics.constants }),
+    inputToken: () => ({ epoch: known.token.epoch, revision: known.token.revision }),
+    simulateLoadout: (change) => reads.loadouts.answer(change)
+  };
+  return { view, ...known.level ? { levelId: known.level.levelId } : {}, facts: { shopnum: known.player.shopnum, kinds, birthRandarts } };
+}
+
+// src/api2/host.ts
+var unit = () => void 0;
+var NO_FACTS = { shopnum: null, kinds: /* @__PURE__ */ new Map() };
+function birthOptionNames(mod2) {
+  const OptionState = mod2.engine?.core?.OptionState;
+  return OptionState ? Object.keys(new OptionState().snapshot().birth) : [];
+}
+function createBridge(mod2) {
+  const truth = borgTruth(mod2);
+  const races = new RaceBook();
+  const activations = new ActivationBook();
+  const loadouts = new LoadoutBook();
+  let statics = null;
+  let feed = null;
+  let endSubscription = null;
+  let discardBirthMessages = mod2.meta.newCharacter;
+  let input = null;
+  let facts = NO_FACTS;
+  let blows = [];
+  let spells = [];
+  let magic = null;
+  let frame = null;
+  let identities = /* @__PURE__ */ new Map();
+  const objects = {
+    lookupKind: (tval, sval) => {
+      const activation = activations.kind(tval, sval);
+      const price = facts.kinds.get(`${String(tval)}:${String(sval)}`);
+      return activation === null && price === void 0 ? null : { activation, ...price === void 0 ? {} : { cost: price.cost, aware: price.aware } };
+    },
+    findEgo: (name) => ({ activation: activations.ego(name) }),
+    findArtifact: (name) => ({ activation: activations.artifact(name) })
+  };
+  return {
+    hasTruth: truth !== null,
+    async prime(onRunEnd) {
+      const engine = mod2.engine;
+      if (engine === void 0) throw new Error("the game gave the Borg no engine, so it cannot bind the engine's constants");
+      bindCore(engine.core);
+      if (!coreIsBound()) throw new Error("the Borg could not take the engine from the engine domain");
+      const [constants, floors, traps, costs, actions, messages] = await Promise.all([gameConstants(mod2), gradeFloors(mod2), trapKinds(mod2), kindCosts(mod2), blowActions(mod2), spellMessages(mod2)]);
+      statics = { constants, floors, trapKinds: traps, kindCosts: costs };
+      blows = actions;
+      spells = messages;
+      magic = await magicRecords(mod2, engine.core.EFFECT_ENTRIES);
+      frame = await frameRecords(mod2);
+      identities = await monsterIdentities(mod2);
+      feed = await watchMessages(mod2);
+      if (onRunEnd) {
+        const result = await mod2.events.on("run-end", (event) => {
+          if (event.report?.outcome === "death") {
+            feed?.drain();
+            discardBirthMessages = true;
+          }
+          return onRunEnd(event);
+        });
+        if (result.ok) endSubscription = result.value;
+      }
+    },
+    async readWorld() {
+      if (statics === null) return null;
+      const world = await readWorld(mod2, { statics, races, activations, loadouts, truth, messages: feed ?? void 0 });
+      if (world !== null) {
+        facts = world.facts;
+        if (discardBirthMessages) {
+          discardBirthMessages = false;
+          feed?.drain();
+        }
+      }
+      return world;
+    },
+    setInput(next) {
+      input = next;
+    },
+    input: () => input,
+    loadoutsPending: () => loadouts.pending,
+    async settleLoadouts() {
+      if (statics === null) return 0;
+      return loadouts.settle(mod2, simulationView(statics.floors));
+    },
+    resolverInput() {
+      return {
+        raceRecord: (ridx) => races.get(ridx),
+        raceSymbol: (ridx) => identities.get(ridx)?.symbol,
+        raceBase: (ridx) => identities.get(ridx)?.base,
+        objects,
+        birthRandarts: () => facts.birthRandarts ?? null,
+        /* borg_think dispatches on the store screen, not the entrance grid (borg-think.c:324). */
+        shopnum: () => input?.phase === "store" ? facts.shopnum : null,
+        kindCost: (tval, sval) => facts.kinds.get(`${String(tval)}:${String(sval)}`) ?? null,
+        blowMethods: blows.map((message) => ({ messages: [message] })),
+        monsterSpells: spells,
+        ...magic,
+        ...frame ? { frame } : {}
+      };
+    },
+    async dispose() {
+      const stop = feed?.stop().catch(unit);
+      feed = null;
+      const off = endSubscription === null ? void 0 : mod2.events.off(endSubscription).catch(unit);
+      endSubscription = null;
+      await Promise.all([stop, off]);
+    }
+  };
+}
+
+// birth-settings.ts
+var STATS = ["STR", "INT", "WIS", "DEX", "CON"];
+var MODES = ["Manual birth", "Repeat character", "Random character", "Constrained random"];
+async function choose(title, question, choices) {
+  const answer = await title.choose(question, choices);
+  return answer.ok ? answer.value : null;
+}
+async function selectNames(title, label, choices, previous) {
+  if (choices.length === 0) return previous;
+  const selected = new Set(previous);
+  for (; ; ) {
+    const rows = choices.map((name2) => `${selected.has(name2) ? "[x]" : "[ ]"} ${name2}`);
+    const answer = await choose(title, label, ["Done", "Allow all", ...rows]);
+    if (answer === null) return previous;
+    if (answer === 0) return [...selected];
+    if (answer === 1) return [];
+    const name = choices[answer - 2];
+    if (name === void 0) return previous;
+    if (!selected.delete(name)) selected.add(name);
+  }
+}
+async function editStats(title, previous) {
+  const draft = { ...previous };
+  for (; ; ) {
+    const index = await choose(title, "Minimum birth stats", ["Done", ...STATS.map((stat2) => `${stat2} ${draft[stat2] ?? "Any"}`)]);
+    if (index === null) return previous;
+    if (index === 0) return draft;
+    const stat = STATS[index - 1];
+    if (!stat) return previous;
+    const value = await choose(title, `Minimum ${stat}`, ["Any", "10", "11", "12", "13", "14", "15", "16", "17", "18"]);
+    if (value === 0) delete draft[stat];
+    else if (value !== null) draft[stat] = value + 9;
+  }
+}
+async function editOptions(title, names2, previous) {
+  if (names2.length === 0) return previous;
+  const draft = { ...previous };
+  for (; ; ) {
+    const labels = names2.map((name2) => `${name2}: ${draft[name2] === void 0 ? "Any" : draft[name2] ? "On" : "Off"}`);
+    const index = await choose(title, "Birth options", ["Done", ...labels]);
+    if (index === null) return previous;
+    if (index === 0) return draft;
+    const name = names2[index - 1];
+    if (!name) return previous;
+    const value = await choose(title, name, ["Any", "On", "Off"]);
+    if (value === 0) delete draft[name];
+    else if (value !== null) draft[name] = value === 1;
+  }
+}
+async function namesFrom(mod2, file) {
+  const rows = await mod2.content.records(file);
+  if (!rows.ok) return [];
+  return rows.value.flatMap((row) => typeof row["name"] === "string" ? [row["name"]] : []);
+}
+async function editConstraints(mod2, title, previous) {
+  let draft = previous;
+  for (; ; ) {
+    const action = await choose(title, "Birth constraints", ["Save settings", "Allowed races", "Allowed classes", "Minimum stats", "Birth options"]);
+    switch (action) {
+      case 0:
+        return draft;
+      case 1:
+        draft = { ...draft, races: await selectNames(title, "Allowed races", await namesFrom(mod2, "p_race"), draft.races) };
+        break;
+      case 2:
+        draft = { ...draft, classes: await selectNames(title, "Allowed classes", await namesFrom(mod2, "class"), draft.classes) };
+        break;
+      case 3:
+        draft = { ...draft, stats: await editStats(title, draft.stats) };
+        break;
+      case 4:
+        draft = { ...draft, options: await editOptions(title, birthOptionNames(mod2), draft.options) };
+        break;
+      default:
+        return null;
+    }
+  }
+}
+function registerBirthSettings(mod2) {
+  const title = mod2.presentation?.title;
+  if (!title) return;
+  void title.registerRow({
+    id: "birth-settings",
+    label: "Borg birth settings",
+    key: "J",
+    async run() {
+      const previous = await readBirthPreferences(mod2.store.prefs);
+      const labels = MODES.map((label, index) => `${BIRTH_MODES[index] === previous.mode ? "[x] " : ""}${label}`);
+      const choice = await choose(title, "Borg birth mode", labels);
+      const mode = choice !== null ? BIRTH_MODES[choice] : void 0;
+      if (!mode) return;
+      let next = { ...previous, mode };
+      if (mode === "constrained") next = await editConstraints(mod2, title, next);
+      if (next && !await writeBirthPreferences(mod2.store.prefs, next)) await choose(title, "Settings could not save", ["Back"]);
+    }
+  });
+}
+
 // title.ts
 var TITLE_LABEL = "New Borg character";
 var TITLE_KEY = "B";
@@ -489,6 +1675,7 @@ function makeTemp() {
     resPois: false,
     protFromEvil: false,
     fast: false,
+    sprint: false,
     bless: false,
     hero: false,
     berserk: false,
@@ -543,6 +1730,7 @@ function makeLevelFacts() {
     scaryGuyOnLevel: false,
     morgothOnLevel: false,
     breederLevel: false,
+    breederCount: 0,
     vaultOnLevel: false,
     depth: 0
   };
@@ -567,8 +1755,8 @@ var BorgWorld = class {
   seeded = false;
   /** A forced level update restarts exploration (borg-think-dungeon.c:1195, 2113). */
   resetLevel = false;
-  /** Morgoth's sighting clock starts at one (borg-update.c:2017). */
-  lastMorgoth = 1;
+  /** Morgoth's last known sighting on this level. */
+  lastMorgoth = 0;
   /** No hunted unique has depth 127 (borg-update.c:2294-2300). */
   depthHuntedUnique = 127;
   liveUniques = 0;
@@ -618,6 +1806,7 @@ var BorgWorld = class {
     this.self.timeThisPanel = 1;
     this.self.timesTwitch = 0;
     this.self.escapes = 0;
+    this.self.temp.needSeeInvis = 0;
     this.self.whenCallLight = 0;
     this.self.whenWizardLight = 0;
     this.self.whenDetectTraps = 0;
@@ -629,220 +1818,8 @@ var BorgWorld = class {
   }
 };
 
-// src/rng.ts
-var Rng = class {
-  value;
-  constructor(seed) {
-    this.value = seed >>> 0;
-  }
-  reseed(seed) {
-    this.value = seed >>> 0;
-  }
-  randint0(m) {
-    if (m > 268435456) throw new RangeError(`Rand_div: m must be <= 0x10000000, got ${m}`);
-    if (m <= 1) return 0;
-    const n = Math.trunc(268435456 / m);
-    for (; ; ) {
-      this.value = Math.imul(this.value, 1103515245) + 12345 >>> 0;
-      const r = Math.trunc((this.value >>> 4 & 268435455) / n);
-      if (r < m) return r;
-    }
-  }
-  randint1(m) {
-    return this.randint0(m) + 1;
-  }
-  randSpread(a, d) {
-    return a + this.randint0(1 + d + d) - d;
-  }
-};
-var BORG_LOCAL_SEED = 12648430;
-function makeBorgRng(seed = BORG_LOCAL_SEED) {
-  return new Rng(seed >>> 0);
-}
-
-// src/core-api.ts
-var FEAT;
-var TV;
-var RSF;
-var MON_RACE_FLAG_ENTRIES;
-var MON_SPELL_ENTRIES;
-var REST_COMPLETE;
-var REST_ALL_POINTS;
-var bound = false;
-function bindCore(core) {
-  FEAT = core.FEAT;
-  TV = core.TV;
-  RSF = core.RSF;
-  MON_RACE_FLAG_ENTRIES = core.MON_RACE_FLAG_ENTRIES;
-  MON_SPELL_ENTRIES = core.MON_SPELL_ENTRIES;
-  REST_COMPLETE = core.REST_COMPLETE;
-  REST_ALL_POINTS = core.REST_ALL_POINTS;
-  bound = true;
-}
-function coreIsBound() {
-  return bound;
-}
-function racesByIndex(races) {
-  const byRidx = /* @__PURE__ */ new Map();
-  for (const r of races) byRidx.set(r.ridx, r);
-  return byRidx;
-}
-function raceRecord(race) {
-  return {
-    ridx: race.ridx,
-    dChar: race.dChar,
-    flags: raceFlagNames(race),
-    level: race.level,
-    sleep: race.sleep,
-    spellPower: race.spellPower,
-    freqInnate: race.freqInnate,
-    freqSpell: race.freqSpell,
-    hasFriends: race.friends.length > 0 || race.friendsBase.length > 0,
-    blows: raceBlows(race),
-    spells: raceSpellOrdinals(race)
-  };
-}
-function raceFlagNames(race) {
-  const out = /* @__PURE__ */ new Set();
-  for (const f of race.flags) {
-    const entry = MON_RACE_FLAG_ENTRIES[f];
-    if (entry) out.add(entry.name);
-  }
-  return out;
-}
-function raceSpellOrdinals(race) {
-  const out = [];
-  for (const f of race.spellFlags) {
-    if (MON_SPELL_ENTRIES[f]) out.push(f);
-  }
-  out.sort((a, b) => a - b);
-  return out;
-}
-function raceBlows(race) {
-  return race.blows.map((b) => {
-    const rv = b.dice ? b.dice.randomValue() : null;
-    return {
-      dice: rv ? rv.dice : 0,
-      sides: rv ? rv.sides : 0,
-      effect: b.effect.name
-    };
-  });
-}
-function artifactActivation(objects, name) {
-  return objects.findArtifact(name)?.activation ?? null;
-}
-function egoActivation(objects, name) {
-  return objects.findEgo(name)?.activation ?? null;
-}
-function kindActivation(objects, tval, sval) {
-  return objects.lookupKind(tval, sval)?.activation ?? null;
-}
-function kindPrice(objects, state, tval, sval) {
-  const kind = objects.lookupKind(tval, sval);
-  if (!kind) return null;
-  return { cost: kind.cost ?? 0, aware: kind.aware ?? state?.isAware?.(kind) ?? false };
-}
-function shopnumHere(state) {
-  return state.chunk.feature(state.actor.grid).shopnum;
-}
-function rememberedCell(cell) {
-  if (!cell) return cell;
-  const host = cell;
-  if (host.knownFeat === void 0) return cell;
-  const known = host.knownFeat >= 0;
-  return {
-    ...cell,
-    feat: known ? host.knownFeat : 0,
-    passable: known && host.knownPassable === true,
-    glow: cell.inView && cell.glow
-  };
-}
-function borgView(host) {
-  const view = {
-    // view: vitals, stats, status, depth and grid. API 2: view.player(). Speed, to-hit and AC here come
-    // from the live derive, so a worn rune the player has not learned still moves them. KnownPlayer
-    // shows the known values.
-    player: () => host.player(),
-    // view: the level's width and height. API 2: KnownLevel width/height.
-    mapBounds: () => host.mapBounds(),
-    // view: the pack, each item from its known twin. API 2: view.world().inventory.
-    inventory: () => host.inventory(),
-    // borg-junk.c:1189 scans quiver slots; inventory also includes these handles.
-    quiver: () => host.quiver?.() ?? [],
-    // view: worn gear by slot, each item from its known twin. API 2: view.world().equipment.
-    equipment: () => host.equipment(),
-    // view: objects remembered exactly on a grid, from their known twins. API 2: KnownLevel cell objects.
-    // The list is the live pile filtered by memory, so an object taken since it was seen drops out.
-    floorItems: (x, y) => host.floorItems(x, y),
-    // view: messages since the previous decision. API 2: the `message` event.
-    messages: () => host.messages(),
-    // view: the live stock of every town store, readable even from the dungeon. API 2
-    // view.world().stores hands over the same data, which keeps this a view read. Upstream's borg only
-    // knew the stock it saw on its last visit.
-    stores: () => host.stores(),
-    // view: the class's books and spells, with fail rates. API 2: view.world().spellbooks.
-    spellbooks: () => host.spellbooks(),
-    // view: the bound game constants (z_info). API 2: no call; a content lookup or a meta field.
-    constants: () => host.constants(),
-    // truth: perceived monsters only, with exact hp/maxHp, current speed, sleep/fear/confusion/stun
-    // timers, and every race flag and spell, learned or not. API 2: truth.monsters(), which also lists
-    // unseen monsters and has no "perceived" flag to filter them by.
-    monsters: () => host.monsters(),
-    // view: one grid, read through rememberedCell. On a host that reports knownFeat, feat and passable
-    // come from what the player remembers (an undiscovered hidden door reads as granite, a door changed
-    // out of sight keeps its old state) and glow counts only while the grid is in view. A host without
-    // knownFeat passes the live grid through, where those fields are truth. known, inView, monster,
-    // objectCount and trap follow what the player sees. API 2: view.world() map cells.
-    cell: (x, y) => rememberedCell(host.cell(x, y))
-  };
-  const simulate = host.simulateLoadout;
-  if (simulate) {
-    view.simulateLoadout = (change) => simulate.call(host, change);
-  }
-  return view;
-}
-function borgActions(host) {
-  return {
-    move: (...a) => host.move(...a),
-    melee: (...a) => host.melee(...a),
-    hold: (...a) => host.hold(...a),
-    rest: (...a) => host.rest(...a),
-    descend: (...a) => host.descend(...a),
-    ascend: (...a) => host.ascend(...a),
-    tunnel: (...a) => host.tunnel(...a),
-    open: (...a) => host.open(...a),
-    close: (...a) => host.close(...a),
-    disarm: (...a) => host.disarm(...a),
-    quaff: (...a) => host.quaff(...a),
-    read: (...a) => host.read(...a),
-    eat: (...a) => host.eat(...a),
-    wear: (...a) => host.wear(...a),
-    takeoff: (...a) => host.takeoff(...a),
-    drop: (...a) => host.drop(...a),
-    pickup: (...a) => host.pickup(...a),
-    aimWand: (...a) => host.aimWand(...a),
-    zapRod: (...a) => host.zapRod(...a),
-    useStaff: (...a) => host.useStaff(...a),
-    activate: (...a) => host.activate(...a),
-    fire: (...a) => host.fire(...a),
-    throw: (...a) => host.throw(...a),
-    cast: (...a) => host.cast(...a),
-    // Sets the game's target at once, outside any command. API 2: act.submit(token, { kind: "target", midx }).
-    setTargetMonster: (...a) => host.setTargetMonster(...a),
-    // Sets the game's target at once, outside any command. API 2: act.submit(token, { kind: "target", x, y }).
-    setTargetLocation: (...a) => host.setTargetLocation(...a),
-    shopBuy: (...a) => host.shopBuy(...a),
-    shopSell: (...a) => host.shopSell(...a),
-    shopExit: (...a) => host.shopExit(...a),
-    raw: (...a) => host.raw(...a)
-  };
-}
-function hostController(decide) {
-  return (view, act) => decide(borgView(view), borgActions(act));
-}
-
 // src/trait/trait-index.ts
-var BI_MAX = 265 /* MAX */;
+var BI_MAX = 270 /* MAX */;
 var CLASS_WARRIOR = 0;
 var CLASS_MAGE = 1;
 var CLASS_DRUID = 2;
@@ -1365,7 +2342,8 @@ function borgCaveFloorGrid(ag) {
 function borgCaveFloorBold(world, y, x) {
   if (!inBoundsFully(x, y)) return false;
   const ag = world.map.at(x, y);
-  return ag.feat === FEAT.FLOOR || ag.trap || ag.feat === FEAT.LESS || ag.feat === FEAT.MORE || ag.feat === FEAT.BROKEN || ag.feat === FEAT.OPEN;
+  return ag.feat === FEAT.FLOOR || ag.trap || ag.feat === FEAT.LESS || ag.feat === FEAT.MORE || ag.feat === FEAT.BROKEN || ag.feat === FEAT.PASS_RUBBLE || // borg_cave_floor_bold (c7f6229ac) allows passable rubble.
+  ag.feat === FEAT.OPEN;
 }
 function featIsShop(feat) {
   return feat >= FEAT.STORE_GENERAL && feat <= FEAT.HOME;
@@ -1753,7 +2731,8 @@ function squareInBoundsFully(x, y) {
 function borgCaveFloorBold2(world, y, x) {
   if (!squareInBoundsFully(x, y)) return false;
   const g = world.map.at(x, y);
-  return g.feat === FEAT.FLOOR || g.trap || g.feat === FEAT.LESS || g.feat === FEAT.MORE || g.feat === FEAT.BROKEN || g.feat === FEAT.OPEN;
+  return g.feat === FEAT.FLOOR || g.trap || g.feat === FEAT.LESS || g.feat === FEAT.MORE || g.feat === FEAT.BROKEN || g.feat === FEAT.PASS_RUBBLE || // borg_cave_floor_bold (c7f6229ac) allows passable rubble.
+  g.feat === FEAT.OPEN;
 }
 function borgCaveFloorGrid2(ag) {
   return ag.feat === FEAT.NONE || ag.feat === FEAT.FLOOR || ag.feat === FEAT.OPEN || ag.feat === FEAT.MORE || ag.feat === FEAT.LESS || ag.feat === FEAT.BROKEN || ag.feat === FEAT.PASS_RUBBLE || ag.feat === FEAT.LAVA;
@@ -2053,6 +3032,7 @@ function createDangerGlobals() {
     trackGlyph: [],
     morgothPosition: false,
     asPosition: false,
+    fakeFast: false,
     slowSpell: false,
     sleepSpell: false,
     sleepSpellIi: false,
@@ -2154,7 +3134,7 @@ function borgFearRegional(world, fear, y, x, k, seenGuy) {
   const x0 = Math.trunc(x / 11);
   const y1 = y0 > 0 ? y0 - 1 : 0;
   const x1 = x0 > 0 ? x0 - 1 : 0;
-  const y2 = x0 < 5 ? x0 + 1 : 5;
+  const y2 = y0 < 5 ? y0 + 1 : 5;
   const x2 = x0 < 17 ? x0 + 1 : 17;
   const addReg = (ry, rx, val) => {
     const row = fear.region2d[ry];
@@ -2189,6 +3169,38 @@ function getDangerGlobals(world) {
 }
 function getFearCaches(world) {
   return getDangerState(world).fear;
+}
+
+// src/fight/state.ts
+var STATES2 = /* @__PURE__ */ new WeakMap();
+function getFightState(world) {
+  let st2 = STATES2.get(world);
+  if (!st2) {
+    st2 = {
+      simulate: true,
+      pending: null,
+      tempX: [],
+      tempY: [],
+      tempN: 0,
+      successfulTarget: 0,
+      targetClosest: 0,
+      fightingUnique: 0,
+      fightingSummoner: false,
+      fightingEvilUnique: false,
+      tAntisummon: 0,
+      began: 0,
+      timeTown: 0,
+      playsRisky: false
+    };
+    STATES2.set(world, st2);
+  }
+  return st2;
+}
+function idiv(a, b) {
+  return Math.trunc(a / b);
+}
+function iabs(a) {
+  return a < 0 ? -a : a;
 }
 
 // src/danger/danger.ts
@@ -2274,7 +3286,7 @@ function borgDangerPhysical(world, g, facts, fullDamage) {
         z = dDice * dSide;
         power = 5;
         if (!g.lightTimeout || g.lightNoFuel) break;
-        if (trait2(world, 213 /* AFUEL */) > 5) break;
+        if (trait2(world, 218 /* AFUEL */) > 5) break;
         z += 5;
         if (pfe && !attacking) z = div(z, 2);
         break;
@@ -3208,12 +4220,11 @@ function borgDangerOneKill(ctx, y, x, c, i, average, fullDamage) {
   let d = Math.max(ax, ay);
   if (d < 1) d = 1;
   if (d > 20) return 0;
-  const temp = world.self.temp;
   const clevel = trait2(world, 35 /* CLEVEL */);
   let fakeSpeed = trait2(world, 44 /* SPEED */);
   let monsterSpeed = kill.speed;
   if (trait2(world, 44 /* SPEED */) >= 135) fakeSpeed = g.fightingUnique ? 120 : 125;
-  if (temp.fast) fakeSpeed += 10;
+  if (g.fakeFast) fakeSpeed += 10;
   if (g.slowSpell) monsterSpeed -= 10;
   if (trait2(world, 28 /* MAXHP */) < 20 && trait2(world, 105 /* CDEPTH */)) monsterSpeed += 3;
   let e = extractEnergy(fakeSpeed);
@@ -3223,7 +4234,7 @@ function borgDangerOneKill(ctx, y, x, c, i, average, fullDamage) {
   if (fullDamage) q = div(q + 9, 10) * 10;
   if (q <= 10) q = 10;
   let v1 = borgDangerPhysical(world, g, facts, fullDamage);
-  if (world.self.timeThisPanel > 1200 || world.clock > 25e3) v1 = div(v1, 5);
+  if (world.self.timeThisPanel > 1200 || world.clock - getFightState(world).began > 25e3) v1 = div(v1, 5);
   if (hasFlag(facts, "NEVER_BLOW")) v1 = 0;
   if (hasFlag(facts, "NEVER_MOVE") && d > 1) v1 = 0;
   if (hasFlag(facts, "MULTIPLY") && clevel < 20) v1 = v1 + div(v1 * 15, 10);
@@ -3324,7 +4335,7 @@ function borgDangerOneKill(ctx, y, x, c, i, average, fullDamage) {
     }
     v2 = bV2;
   }
-  if (world.self.timeThisPanel > 1200 || world.clock > 25e3) v2 = div(v2, 5);
+  if (world.self.timeThisPanel > 1200 || world.clock - getFightState(world).began > 25e3) v2 = div(v2, 5);
   if (hasFlag(facts, "MULTIPLY") && clevel < 20) v2 = v2 + div(v2 * 12, 10);
   if (facts.hasFriends && clevel < 20) v2 = v2 + div(v2 * 12, 10);
   if (!kill.awake) {
@@ -3978,8 +4989,22 @@ function resLevel(item, element) {
   for (const r of item.resists) if (r.element === element) return r.level;
   return 0;
 }
-function hasBrand3(item, element) {
-  return item.brands.includes(`${element}_3`);
+function hasBrand(item, element, multiplier) {
+  return item.brands.includes(`${element}_${multiplier}`);
+}
+function swapBrandValue(item, trait4, damage) {
+  let value = 0;
+  for (const [element, weak, strong, factor] of [
+    ["ACID", 205 /* WB_ACID2 */, 210 /* WB_ACID */, 4],
+    ["ELEC", 206 /* WB_ELEC2 */, 211 /* WB_ELEC */, 5],
+    ["FIRE", 207 /* WB_FIRE2 */, 212 /* WB_FIRE */, 3],
+    ["COLD", 208 /* WB_COLD2 */, 213 /* WB_COLD */, 3],
+    ["POIS", 209 /* WB_POIS2 */, 214 /* WB_POIS */, 3]
+  ]) {
+    if (!trait4(weak) && hasBrand(item, element, 2)) value += Math.trunc(damage * factor / 2);
+    if (!trait4(strong) && hasBrand(item, element, 3)) value += Math.trunc(damage * (factor + 1) / 2);
+  }
+  return value;
 }
 function slayMult(item, race) {
   let m = 0;
@@ -4055,13 +5080,12 @@ function borgArmourSwap(ctx, opts = {}, inventory = ctx.view.inventory(), select
     let value = -1 + damage * (trait4(146 /* BLOWS */) + 1) + (trait4(134 /* TOHIT */) + item.toH) * 100 + (trait4(135 /* TODAM */) + item.toD) * 35;
     const slay = (name) => slayMult(item, name);
     let dam = damage * 2 * trait4(146 /* BLOWS */);
-    if (!trait4(193 /* WS_ANIMAL */) && !trait4(206 /* WB_ELEC */) && slay("ANIMAL")) value += Math.trunc(dam * slay("ANIMAL") / 2);
+    if (!trait4(193 /* WS_ANIMAL */) && !trait4(206 /* WB_ELEC2 */) && slay("ANIMAL")) value += Math.trunc(dam * slay("ANIMAL") / 2);
     if (!trait4(194 /* WS_EVIL */) && slay("EVIL")) value += Math.trunc(dam * slay("EVIL") / 2);
     dam = damage * 3 * trait4(146 /* BLOWS */);
     for (const [name, bi] of [["UNDEAD", 195 /* WS_UNDEAD */], ["DEMON", 196 /* WS_DEMON */], ["GIANT", 199 /* WS_GIANT */], ["DRAGON", 200 /* WS_DRAGON */]])
       if (!trait4(bi) && !(name === "DRAGON" && trait4(203 /* WK_DRAGON */)) && slay(name)) value += Math.trunc(dam * slay(name) / 2);
-    for (const [name, bi, factor] of [["ACID", 205 /* WB_ACID */, 4], ["ELEC", 206 /* WB_ELEC */, 5], ["FIRE", 207 /* WB_FIRE */, 3], ["COLD", 208 /* WB_COLD */, 3], ["POIS", 209 /* WB_POIS */, 3]])
-      if (!trait4(bi) && hasBrand3(item, name)) value += Math.trunc(dam * factor / 2);
+    value += swapBrandValue(item, trait4, dam);
     for (const [name, bi] of [["ORC", 197 /* WS_ORC */], ["TROLL", 198 /* WS_TROLL */]]) {
       if (!trait4(bi) && slay(name)) value += Math.trunc(dam * slay(name) / 2);
       if (!trait4(bi) && !trait4(194 /* WS_EVIL */) && slay(name)) value += Math.trunc(dam * slay(name) / 2);
@@ -4701,7 +5725,7 @@ function borgWeaponSwap(ctx, opts = {}, inventory = ctx.view.inventory()) {
     let value = -1 + damage * (trait4(146 /* BLOWS */) + 1) + (trait4(134 /* TOHIT */) + item.toH) * 100 + (trait4(135 /* TODAM */) + item.toD) * 75;
     const slay = (name) => slayMult(item, name);
     let dam = damage * 2 * trait4(146 /* BLOWS */);
-    if (!trait4(193 /* WS_ANIMAL */) && !trait4(206 /* WB_ELEC */) && slay("ANIMAL"))
+    if (!trait4(193 /* WS_ANIMAL */) && !trait4(206 /* WB_ELEC2 */) && slay("ANIMAL"))
       value += Math.trunc(dam * slay("ANIMAL") / 2);
     if (!trait4(194 /* WS_EVIL */) && slay("EVIL")) value += Math.trunc(dam * slay("EVIL") / 2);
     dam = damage * 3 * trait4(146 /* BLOWS */);
@@ -4716,14 +5740,7 @@ function borgWeaponSwap(ctx, opts = {}, inventory = ctx.view.inventory()) {
         value += Math.trunc(dam * slay(name) / 2);
     }
     if (!trait4(198 /* WS_TROLL */) && slay("TROLL")) value += dam;
-    for (const [name, bi, factor] of [
-      ["ACID", 205 /* WB_ACID */, 4],
-      ["ELEC", 206 /* WB_ELEC */, 5],
-      ["FIRE", 207 /* WB_FIRE */, 3],
-      ["COLD", 208 /* WB_COLD */, 3],
-      ["POIS", 209 /* WB_POIS */, 3]
-    ])
-      if (!trait4(bi) && hasBrand3(item, name)) value += Math.trunc(dam * factor / 2);
+    value += swapBrandValue(item, trait4, dam);
     for (const [name, bi] of [["ORC", 197 /* WS_ORC */], ["TROLL", 198 /* WS_TROLL */]])
       if (!trait4(bi) && !trait4(194 /* WS_EVIL */) && slay(name)) value += Math.trunc(dam * slay(name) / 2);
     if (trait4(106 /* MAXDEPTH */) >= 25 && trait4(106 /* MAXDEPTH */) <= 40 && trait4(45 /* GOLD */) < 1e5 && digger)
@@ -4880,38 +5897,6 @@ function addHas(d, role, n) {
   d.has.set(role, (d.has.get(role) ?? 0) + n);
 }
 
-// src/fight/state.ts
-var STATES2 = /* @__PURE__ */ new WeakMap();
-function getFightState(world) {
-  let st2 = STATES2.get(world);
-  if (!st2) {
-    st2 = {
-      simulate: true,
-      pending: null,
-      tempX: [],
-      tempY: [],
-      tempN: 0,
-      successfulTarget: 0,
-      targetClosest: 0,
-      fightingUnique: 0,
-      fightingSummoner: false,
-      fightingEvilUnique: false,
-      tAntisummon: 0,
-      began: 0,
-      timeTown: 0,
-      playsRisky: false
-    };
-    STATES2.set(world, st2);
-  }
-  return st2;
-}
-function idiv(a, b) {
-  return Math.trunc(a / b);
-}
-function iabs(a) {
-  return a < 0 ? -a : a;
-}
-
 // src/store/store.ts
 var BORG_HOME = 7;
 var SHOP_GENERAL = 0;
@@ -4964,9 +5949,6 @@ function st(ctx, bi) {
 function storeInvenMax(d) {
   return d?.storeInvenMax ?? STORE_INVEN_MAX;
 }
-function packSize(d) {
-  return d?.packSize ?? PACK_SIZE;
-}
 function maxStackOf(item, d) {
   if (d?.maxStack) return d.maxStack(item);
   return item.tval === TV.CHEST ? 1 : DEFAULT_MAX_STACK;
@@ -5011,7 +5993,7 @@ function canBrowse2(item, d) {
 function packSlots(ctx, d) {
   const quiver = ctx.view.quiver?.();
   const slots = quiver === void 0 ? st(ctx, 158 /* QUIVER_SLOTS */) : Math.ceil(quiver.reduce((count, item) => count + item.number * ([TV.SHOT, TV.ARROW, TV.BOLT].includes(item.tval) ? 1 : 5), 0) / 40);
-  return packSize(d) - slots;
+  return (d?.packSize ?? ctx.view.constants().packSize ?? PACK_SIZE) - slots;
 }
 function borgFirstEmptyInventorySlot(ctx, d) {
   const quiver = new Set(ctx.view.quiver?.().map((item) => item.handle) ?? []);
@@ -5032,7 +6014,7 @@ function homeWares(ctx) {
   return home.stock.filter((i) => i.number > 0);
 }
 function borgHomeFull(ctx, d) {
-  return homeWares(ctx).length >= storeInvenMax(d);
+  return homeWares(ctx).length >= (d?.storeInvenMax ?? ctx.view.constants().storeInvenMax ?? STORE_INVEN_MAX);
 }
 function borgMinItemQuantity(ctx, item, d) {
   if (st(ctx, 45 /* GOLD */) < 250) return 1;
@@ -5343,13 +6325,14 @@ function borgBackupSwap(ctx, p, d) {
     if (isCursed(item) && !uncursable?.(item)) return 9999;
     return answer.danger;
   };
-  const ap = armour ? evaluate(armour) : 0, wp = weapon ? evaluate(weapon) : 0;
+  const ap = armour ? evaluate(armour) : Infinity, wp = weapon ? evaluate(weapon) : Infinity;
   if (ap === null || wp === null) return null;
-  const chosen = ap <= wp ? weapon : armour, score = ap <= wp ? wp : ap;
+  const chosen = wp <= ap ? weapon : armour, score = wp <= ap ? wp : ap;
   const avoidance4 = getDangerGlobals(ctx.world).avoidance;
   const ceiling = getFightState(ctx.world).fightingUnique ? Math.trunc(avoidance4 * 2 / 3) : Math.trunc(avoidance4 / 2);
   if (!chosen || p <= score || score > ceiling) return null;
-  return ctx.act.wear(chosen.handle);
+  const wear = ctx.act.wear(chosen.handle);
+  return chosen.tval === TV.RING ? { ...wear, args: { ...wear.args, slot: LEFT_RING } } : wear;
 }
 
 // src/flow/flow.ts
@@ -5900,7 +6883,7 @@ function borgPrepLeaveLevelSpells(ctx) {
   const temp = self.temp;
   if (self.goal.fleeing) return null;
   if (trait(w, 30 /* CURSP */) < Math.trunc(trait(w, 31 /* MAXSP */) * 6 / 10)) return null;
-  if (!temp.fast) {
+  if (!temp.fast && !temp.sprint) {
     const cmd = borgSpellFail(ctx, 48 /* HASTE_SELF */, 15);
     if (cmd) {
       self.noRestPrep = 5e3;
@@ -5949,7 +6932,7 @@ function borgPrepLeaveLevelSpells(ctx) {
       return cmd;
     }
   }
-  if (!temp.venom && !trait(w, 209 /* WB_POIS */)) {
+  if (!temp.venom && !trait(w, 209 /* WB_POIS2 */) && !trait(w, 214 /* WB_POIS */)) {
     const cmd = borgSpellFail(ctx, 127 /* VENOM */, 15);
     if (cmd) {
       self.noRestPrep = 18e3;
@@ -6503,8 +7486,14 @@ function borgFlowKill(ctx, flow, viewable, nearness) {
     }
   }
   syncStairsFromMap(ctx, flow);
-  const bStair = nearestUpStair(ctx, flow);
-  const bJ = bStair === -1 ? -1 : distance2(w.self.c.x, w.self.c.y, flow.less.x[bStair], flow.less.y[bStair]);
+  let bStair = -1;
+  let bJ = Infinity;
+  for (let i = 0; i < flow.less.num; i++) {
+    const j = distance2(w.self.c.x, w.self.c.y, flow.less.x[i], flow.less.y[i]);
+    if (j > bJ) continue;
+    bStair = i;
+    bJ = j;
+  }
   for (const [ki, kill] of w.kills.entries()) {
     const x9 = kill.pos.x;
     const y9 = kill.pos.y;
@@ -6536,15 +7525,16 @@ function borgFlowKill(ctx, flow, viewable, nearness) {
         continue;
     }
     if (borgInHall && flow.hooks.monsterHasFlag(w, ki, "GROUP_AI")) {
+      let monsterWalls = 0;
       for (let hx = -1; hx <= 1; hx++) {
         for (let hy = -1; hy <= 1; hy++) {
           if (!w.map.inBounds(hx + x, hy + y)) continue;
           const ag2 = w.map.at(hx + x, hy + y);
           if (ag2.glyph || ag2.feat >= FEAT.MAGMA && ag2.feat <= FEAT.PERM)
-            hallWalls++;
-          if (hallWalls < 4) skipMonster = true;
+            monsterWalls++;
         }
       }
+      if (monsterWalls < 4) skipMonster = true;
     }
     if (d === 2 && !kill.rangedAttack && !flow.hooks.monsterHasFlag(w, ki, "NEVER_MOVE"))
       skipMonster = true;
@@ -6816,10 +7806,6 @@ function borgFollowKill(ctx, flow, i) {
   const has2 = (f) => flow.hooks.monsterHasFlag(w, i, f);
   if (!killWouldBeVisible(ctx, flow, i, oy, ox)) return;
   if (!borgCaveFloorBold(w, oy, ox)) {
-    w.kills.delete(i, w);
-    return;
-  }
-  if (w.clock > 2e4) {
     w.kills.delete(i, w);
     return;
   }
@@ -7345,7 +8331,8 @@ function on(turns) {
 function borgCheatBuffTimers(temp, s) {
   if (!borgHasBuffTimers(s)) return;
   if (!temp.protFromEvil && on(s.protEvil)) temp.protFromEvil = true;
-  if (!temp.fast && (on(s.fast) || on(s.sprint))) temp.fast = true;
+  if (!temp.fast && on(s.fast)) temp.fast = true;
+  if (!temp.sprint && on(s.sprint)) temp.sprint = true;
   temp.resAcid = on(s.resAcid);
   temp.resElec = on(s.resElec);
   temp.resFire = on(s.resFire);
@@ -7382,9 +8369,8 @@ function borgQuaffCrit(ctx, noCheck, d) {
     if (cmd2) st2.whenLastQuaff = borgT;
     return cmd2;
   }
-  if (st2.whenLastQuaff > borgT - 4 && st2.whenLastQuaff <= borgT && ctx.rng.randint1(100) < 75)
-    return null;
-  if (trait3(ctx, 231 /* ACCW */) < 2) return null;
+  if (borgT - st2.whenLastQuaff > 4 && ctx.rng.randint1(100) < 75) return null;
+  if (trait3(ctx, 236 /* ACCW */) < 2) return null;
   const cmd = borgQuaffPotion(ctx, sval, d);
   if (cmd) st2.whenLastQuaff = borgT;
   return cmd;
@@ -7822,7 +8808,7 @@ function borgNoticePlayer(c) {
   }
   t[44 /* SPEED */] = p.speed;
   t[52 /* INFRA */] = p.seeInfra;
-  t[263 /* SAURON_DEAD */] = uniqueSlain(p, "sauron-the-sorcerer", "Sauron, the Sorcerer") ? 1 : 0;
+  t[268 /* SAURON_DEAD */] = uniqueSlain(p, "sauron-the-sorcerer", "Sauron, the Sorcerer") ? 1 : 0;
 }
 function localRaceId(raceId) {
   const at = raceId.indexOf(":");
@@ -7843,6 +8829,7 @@ function borgNoticeEquipment(c) {
   let extraMight = 0;
   let myNumFire = 1;
   const pf = p.objectFlags;
+  if (c.R.frame.acidResistance) t[72 /* RACID */] = 1;
   if (pf.includes("SLOW_DIGEST")) t[48 /* SDIG */] = 1;
   if (pf.includes("FEATHER")) t[49 /* FEATH */] = 1;
   if (pf.includes("REGEN")) t[50 /* REG */] = 1;
@@ -7866,10 +8853,10 @@ function borgNoticeEquipment(c) {
     const item = equip[i];
     if (!present(item)) continue;
     noticeCurse(c, item, BORG_EQUIP);
-    t[260 /* WEIGHT */] = t[260 /* WEIGHT */] + item.weight * item.number;
+    t[265 /* WEIGHT */] = t[265 /* WEIGHT */] + item.weight * item.number;
     if ((!isCursed(item) || item.artifact || c.R.uncursable(item)) && borgItemNoteNeedsId(item)) {
-      t[254 /* ALL_NEED_ID */] = t[254 /* ALL_NEED_ID */] + 1;
-      t[253 /* WORN_NEED_ID */] = t[253 /* WORN_NEED_ID */] + 1;
+      t[259 /* ALL_NEED_ID */] = t[259 /* ALL_NEED_ID */] + 1;
+      t[258 /* WORN_NEED_ID */] = t[258 /* WORN_NEED_ID */] + 1;
     }
     const known = c.R.frame.statKnown;
     t[5 /* ASTR */] = t[5 /* ASTR */] + mod(item, "STR") * (known ? known[0] ?? 0 : 1);
@@ -7877,19 +8864,27 @@ function borgNoticeEquipment(c) {
     t[7 /* AWIS */] = t[7 /* AWIS */] + mod(item, "WIS") * (known ? known[2] ?? 0 : 1);
     t[8 /* ADEX */] = t[8 /* ADEX */] + mod(item, "DEX") * (known ? known[3] ?? 0 : 1);
     t[9 /* ACON */] = t[9 /* ACON */] + mod(item, "CON") * (known ? known[4] ?? 0 : 1);
-    t[193 /* WS_ANIMAL */] = slayMult(item, "ANIMAL");
-    t[194 /* WS_EVIL */] = slayMult(item, "EVIL");
-    t[195 /* WS_UNDEAD */] = slayMult(item, "UNDEAD");
-    t[196 /* WS_DEMON */] = slayMult(item, "DEMON");
-    t[197 /* WS_ORC */] = slayMult(item, "ORC");
-    t[198 /* WS_TROLL */] = slayMult(item, "TROLL");
-    t[199 /* WS_GIANT */] = slayMult(item, "GIANT");
-    t[200 /* WS_DRAGON */] = slayMult(item, "DRAGON");
-    if (hasBrand3(item, "ACID")) t[205 /* WB_ACID */] = 1;
-    if (hasBrand3(item, "ELEC")) t[206 /* WB_ELEC */] = 1;
-    if (hasBrand3(item, "FIRE")) t[207 /* WB_FIRE */] = 1;
-    if (hasBrand3(item, "COLD")) t[208 /* WB_COLD */] = 1;
-    if (hasBrand3(item, "POIS")) t[209 /* WB_POIS */] = 1;
+    t[193 /* WS_ANIMAL */] = Math.max(t[193 /* WS_ANIMAL */], slayMult(item, "ANIMAL"));
+    t[194 /* WS_EVIL */] = Math.max(t[194 /* WS_EVIL */], slayMult(item, "EVIL"));
+    t[195 /* WS_UNDEAD */] = Math.max(t[195 /* WS_UNDEAD */], slayMult(item, "UNDEAD"));
+    t[196 /* WS_DEMON */] = Math.max(t[196 /* WS_DEMON */], slayMult(item, "DEMON"));
+    t[197 /* WS_ORC */] = Math.max(t[197 /* WS_ORC */], slayMult(item, "ORC"));
+    t[198 /* WS_TROLL */] = Math.max(t[198 /* WS_TROLL */], slayMult(item, "TROLL"));
+    t[199 /* WS_GIANT */] = Math.max(t[199 /* WS_GIANT */], slayMult(item, "GIANT"));
+    t[200 /* WS_DRAGON */] = Math.max(t[200 /* WS_DRAGON */], slayMult(item, "DRAGON"));
+    if (t[195 /* WS_UNDEAD */] >= 5) t[201 /* WK_UNDEAD */] = 1;
+    if (t[196 /* WS_DEMON */] >= 5) t[202 /* WK_DEMON */] = 1;
+    if (t[200 /* WS_DRAGON */] >= 5) t[203 /* WK_DRAGON */] = 1;
+    if (hasBrand(item, "ACID", 2)) t[205 /* WB_ACID2 */] = 1;
+    if (hasBrand(item, "ELEC", 2)) t[206 /* WB_ELEC2 */] = 1;
+    if (hasBrand(item, "FIRE", 2)) t[207 /* WB_FIRE2 */] = 1;
+    if (hasBrand(item, "COLD", 2)) t[208 /* WB_COLD2 */] = 1;
+    if (hasBrand(item, "POIS", 2)) t[209 /* WB_POIS2 */] = 1;
+    if (hasBrand(item, "ACID", 3)) t[210 /* WB_ACID */] = 1;
+    if (hasBrand(item, "ELEC", 3)) t[211 /* WB_ELEC */] = 1;
+    if (hasBrand(item, "FIRE", 3)) t[212 /* WB_FIRE */] = 1;
+    if (hasBrand(item, "COLD", 3)) t[213 /* WB_COLD */] = 1;
+    if (hasBrand(item, "POIS", 3)) t[214 /* WB_POIS */] = 1;
     if (hasFlag2(item, "IMPACT")) t[204 /* W_IMPACT */] = 1;
     t[52 /* INFRA */] = t[52 /* INFRA */] + mod(item, "INFRA");
     t[58 /* STL */] = t[58 /* STL */] + mod(item, "STEALTH");
@@ -7909,7 +8904,6 @@ function borgNoticeEquipment(c) {
       if (hasFlag2(item, "LIGHT_2")) t[26 /* LIGHT */] = t[26 /* LIGHT */] + 2;
       else if (hasFlag2(item, "LIGHT_3")) t[26 /* LIGHT */] = t[26 /* LIGHT */] + 3;
       if (mod(item, "LIGHT") > 0 && c.cls === CLASS_NECROMANCER) t[26 /* LIGHT */] = t[26 /* LIGHT */] - 1;
-      t[26 /* LIGHT */] = t[26 /* LIGHT */] + mod(item, "LIGHT");
     }
     t[46 /* MOD_MOVES */] = t[46 /* MOD_MOVES */] + mod(item, "MOVES");
     t[47 /* DAM_RED */] = t[47 /* DAM_RED */] + mod(item, "DAM_RED");
@@ -7955,7 +8949,7 @@ function borgNoticeEquipment(c) {
     if (hasFlag2(item, "SUST_DEX")) t[23 /* SDEX */] = 1;
     if (hasFlag2(item, "SUST_CON")) t[24 /* SCON */] = 1;
     const bonuses = (resLevel(item, "POIS") > 0 ? 1 : 0) + (resLevel(item, "SOUND") > 0 ? 1 : 0) + (resLevel(item, "SHARD") > 0 ? 1 : 0) + (resLevel(item, "NEXUS") > 0 ? 1 : 0) + (resLevel(item, "NETHER") > 0 ? 1 : 0) + (resLevel(item, "CHAOS") > 0 ? 1 : 0) + (resLevel(item, "DISEN") > 0 ? 1 : 0) + (resLevel(item, "FIRE") > 0 && resLevel(item, "COLD") > 0 && resLevel(item, "ELEC") > 0 && resLevel(item, "ACID") > 0 ? 1 : 0) + (hasFlag2(item, "SUST_STR") && hasFlag2(item, "SUST_INT") && hasFlag2(item, "SUST_WIS") && hasFlag2(item, "SUST_DEX") && hasFlag2(item, "SUST_CON") ? 1 : 0);
-    if (bonuses > 2) t[258 /* MULTIPLE_BONUSES */] = t[258 /* MULTIPLE_BONUSES */] + bonuses;
+    if (bonuses > 2) t[263 /* MULTIPLE_BONUSES */] = t[263 /* MULTIPLE_BONUSES */] + bonuses;
     let toA = item.toA;
     if (!item.artifact && !item.ego && item.ac >= 1 && toA + item.ac <= 0) {
       toA = -20;
@@ -8094,18 +9088,18 @@ function borgNoticeEquipment(c) {
     if (item.curses.length > 0) continue;
     if (i === SLOT_BOW && t[154 /* AMMO_POWER */] < 3 && !item.artifact && !item.ego)
       continue;
-    const canEnch = c.R.spells.spellLegalFail("ENCHANT_WEAPON", 65) || t[236 /* AENCH_SWEP */] >= 1;
+    const canEnch = c.R.spells.spellLegalFail("ENCHANT_WEAPON", 65) || t[241 /* AENCH_SWEP */] >= 1;
     const hLimit = canEnch ? enchLimit : 8;
-    if (item.toH < hLimit) t[241 /* NEED_ENCHANT_TO_H */] = t[241 /* NEED_ENCHANT_TO_H */] + hLimit - item.toH;
-    if (item.toD < hLimit) t[242 /* NEED_ENCHANT_TO_D */] = t[242 /* NEED_ENCHANT_TO_D */] + hLimit - item.toD;
+    if (item.toH < hLimit) t[246 /* NEED_ENCHANT_TO_H */] = t[246 /* NEED_ENCHANT_TO_H */] + hLimit - item.toH;
+    if (item.toD < hLimit) t[247 /* NEED_ENCHANT_TO_D */] = t[247 /* NEED_ENCHANT_TO_D */] + hLimit - item.toD;
   }
   for (let i = SLOT_BODY; i <= SLOT_FEET; i++) {
     const item = equip[i];
     if (!present(item)) continue;
     if (item.curses.length > 0) continue;
-    const canEnch = c.R.spells.spellLegalFail("ENCHANT_ARMOUR", 65) || t[238 /* AENCH_SARM */] >= 1;
+    const canEnch = c.R.spells.spellLegalFail("ENCHANT_ARMOUR", 65) || t[243 /* AENCH_SARM */] >= 1;
     const aLimit = canEnch ? enchLimit : 8;
-    if (item.toA < aLimit) t[240 /* NEED_ENCHANT_TO_A */] = t[240 /* NEED_ENCHANT_TO_A */] + aLimit - item.toA;
+    if (item.toA < aLimit) t[245 /* NEED_ENCHANT_TO_A */] = t[245 /* NEED_ENCHANT_TO_A */] + aLimit - item.toA;
   }
   if (t[105 /* CDEPTH */] === 0 && c.R.spells.spellLegal("SENSE_INVISIBLE"))
     t[51 /* SINV */] = 1;
@@ -8212,18 +9206,19 @@ function borgNoticeInventory(c, ctx) {
   const sv = R2.svals;
   const equip = c.equip;
   const books = ctx.view.spellbooks().slice(0, d.amtBook.length).map((book) => ctx.bookKind?.(book.tval, book.name));
-  for (let i = 0; i < PACK_SIZE - t[158 /* QUIVER_SLOTS */]; i++) {
+  const packSize = ctx.view.constants().packSize ?? PACK_SIZE;
+  for (let i = 0; i < packSize - t[158 /* QUIVER_SLOTS */]; i++) {
     const item = inven[i];
     if (!present(item)) {
-      t[262 /* EMPTY */] = t[262 /* EMPTY */] + 1;
+      t[267 /* EMPTY */] = t[267 /* EMPTY */] + 1;
       continue;
     }
     if (isAmmoTval(item.tval)) {
       noticeAmmo(c, item, BORG_INVEN);
       continue;
     }
-    t[260 /* WEIGHT */] = t[260 /* WEIGHT */] + item.weight * item.number;
-    if (borgItemNoteNeedsId(item)) t[254 /* ALL_NEED_ID */] = t[254 /* ALL_NEED_ID */] + 1;
+    t[265 /* WEIGHT */] = t[265 /* WEIGHT */] + item.weight * item.number;
+    if (borgItemNoteNeedsId(item)) t[259 /* ALL_NEED_ID */] = t[259 /* ALL_NEED_ID */] + 1;
     noticeCurse(c, item, BORG_INVEN);
     creditHas(c, item);
     if (item.aware && (!isCursed(item) || item.artifact || R2.uncursable(item))) {
@@ -8236,16 +9231,16 @@ function borgNoticeInventory(c, ctx) {
         noticeFood(c, item);
         break;
       case TV_POTION:
-        if (item.sval === sv.potion_healing) t[214 /* AHEAL */] = t[214 /* AHEAL */] + item.number;
-        else if (item.sval === sv.potion_star_healing) t[215 /* AEZHEAL */] = t[215 /* AEZHEAL */] + item.number;
-        else if (item.sval === sv.potion_life) t[216 /* ALIFE */] = t[216 /* ALIFE */] + item.number;
-        else if (item.sval === sv.potion_cure_critical) t[231 /* ACCW */] = t[231 /* ACCW */] + item.number;
-        else if (item.sval === sv.potion_cure_serious) t[232 /* ACSW */] = t[232 /* ACSW */] + item.number;
-        else if (item.sval === sv.potion_cure_light) t[233 /* ACLW */] = t[233 /* ACLW */] + item.number;
-        else if (item.sval === sv.potion_cure_poison) t[222 /* ACUREPOIS */] = t[222 /* ACUREPOIS */] + item.number;
-        else if (item.sval === sv.potion_resist_heat) t[244 /* ARESHEAT */] = t[244 /* ARESHEAT */] + item.number;
-        else if (item.sval === sv.potion_resist_cold) t[245 /* ARESCOLD */] = t[245 /* ARESCOLD */] + item.number;
-        else if (item.sval === sv.potion_resist_pois) t[246 /* ARESPOIS */] = t[246 /* ARESPOIS */] + item.number;
+        if (item.sval === sv.potion_healing) t[219 /* AHEAL */] = t[219 /* AHEAL */] + item.number;
+        else if (item.sval === sv.potion_star_healing) t[220 /* AEZHEAL */] = t[220 /* AEZHEAL */] + item.number;
+        else if (item.sval === sv.potion_life) t[221 /* ALIFE */] = t[221 /* ALIFE */] + item.number;
+        else if (item.sval === sv.potion_cure_critical) t[236 /* ACCW */] = t[236 /* ACCW */] + item.number;
+        else if (item.sval === sv.potion_cure_serious) t[237 /* ACSW */] = t[237 /* ACSW */] + item.number;
+        else if (item.sval === sv.potion_cure_light) t[238 /* ACLW */] = t[238 /* ACLW */] + item.number;
+        else if (item.sval === sv.potion_cure_poison) t[227 /* ACUREPOIS */] = t[227 /* ACUREPOIS */] + item.number;
+        else if (item.sval === sv.potion_resist_heat) t[249 /* ARESHEAT */] = t[249 /* ARESHEAT */] + item.number;
+        else if (item.sval === sv.potion_resist_cold) t[250 /* ARESCOLD */] = t[250 /* ARESCOLD */] + item.number;
+        else if (item.sval === sv.potion_resist_pois) t[251 /* ARESPOIS */] = t[251 /* ARESPOIS */] + item.number;
         else if (item.sval === sv.potion_inc_str) d.amtStatgain[0] += item.number;
         else if (item.sval === sv.potion_inc_int) d.amtStatgain[1] += item.number;
         else if (item.sval === sv.potion_inc_wis) d.amtStatgain[2] += item.number;
@@ -8254,61 +9249,61 @@ function borgNoticeInventory(c, ctx) {
         else if (item.sval === sv.potion_inc_all)
           for (let s = 0; s < STAT_MAX; s++) d.amtStatgain[s] += item.number;
         else if (item.sval === sv.potion_restore_life) t[126 /* HASFIXEXP */] = 1;
-        else if (item.sval === sv.potion_speed) t[218 /* ASPEED */] = t[218 /* ASPEED */] + item.number;
+        else if (item.sval === sv.potion_speed) t[223 /* ASPEED */] = t[223 /* ASPEED */] + item.number;
         break;
       case TV_SCROLL:
-        if (item.sval === sv.scroll_identify) t[217 /* AID */] = t[217 /* AID */] + item.number;
-        else if (item.sval === sv.scroll_recharging) t[227 /* ARECHARGE */] = t[227 /* ARECHARGE */] + item.number;
-        else if (item.sval === sv.scroll_phase_door) t[210 /* APHASE */] = t[210 /* APHASE */] + item.number;
-        else if (item.sval === sv.scroll_teleport) t[211 /* ATELEPORT */] = t[211 /* ATELEPORT */] + item.number;
+        if (item.sval === sv.scroll_identify) t[222 /* AID */] = t[222 /* AID */] + item.number;
+        else if (item.sval === sv.scroll_recharging) t[232 /* ARECHARGE */] = t[232 /* ARECHARGE */] + item.number;
+        else if (item.sval === sv.scroll_phase_door) t[215 /* APHASE */] = t[215 /* APHASE */] + item.number;
+        else if (item.sval === sv.scroll_teleport) t[216 /* ATELEPORT */] = t[216 /* ATELEPORT */] + item.number;
         else if (item.sval === sv.scroll_word_of_recall) t[38 /* RECALL */] = t[38 /* RECALL */] + item.number;
-        else if (item.sval === sv.scroll_enchant_armor) t[237 /* AENCH_ARM */] = t[237 /* AENCH_ARM */] + item.number;
-        else if (item.sval === sv.scroll_star_enchant_armor) t[238 /* AENCH_SARM */] = t[238 /* AENCH_SARM */] + item.number;
-        else if (item.sval === sv.scroll_enchant_weapon_to_hit) t[234 /* AENCH_TOH */] = t[234 /* AENCH_TOH */] + item.number;
-        else if (item.sval === sv.scroll_enchant_weapon_to_dam) t[235 /* AENCH_TOD */] = t[235 /* AENCH_TOD */] + item.number;
-        else if (item.sval === sv.scroll_star_enchant_weapon) t[236 /* AENCH_SWEP */] = t[236 /* AENCH_SWEP */] + item.number;
-        else if (item.sval === sv.scroll_protection_from_evil) t[229 /* APFE */] = t[229 /* APFE */] + item.number;
-        else if (item.sval === sv.scroll_rune_of_protection) t[230 /* AGLYPH */] = t[230 /* AGLYPH */] + item.number;
+        else if (item.sval === sv.scroll_enchant_armor) t[242 /* AENCH_ARM */] = t[242 /* AENCH_ARM */] + item.number;
+        else if (item.sval === sv.scroll_star_enchant_armor) t[243 /* AENCH_SARM */] = t[243 /* AENCH_SARM */] + item.number;
+        else if (item.sval === sv.scroll_enchant_weapon_to_hit) t[239 /* AENCH_TOH */] = t[239 /* AENCH_TOH */] + item.number;
+        else if (item.sval === sv.scroll_enchant_weapon_to_dam) t[240 /* AENCH_TOD */] = t[240 /* AENCH_TOD */] + item.number;
+        else if (item.sval === sv.scroll_star_enchant_weapon) t[241 /* AENCH_SWEP */] = t[241 /* AENCH_SWEP */] + item.number;
+        else if (item.sval === sv.scroll_protection_from_evil) t[234 /* APFE */] = t[234 /* APFE */] + item.number;
+        else if (item.sval === sv.scroll_rune_of_protection) t[235 /* AGLYPH */] = t[235 /* AGLYPH */] + item.number;
         else if (item.sval === sv.scroll_teleport_level) {
-          t[247 /* ATELEPORTLVL */] = t[247 /* ATELEPORTLVL */] + item.number;
-          t[211 /* ATELEPORT */] = t[211 /* ATELEPORT */] + 1;
-        } else if (item.sval === sv.scroll_mass_banishment) t[249 /* AMASSBAN */] = t[249 /* AMASSBAN */] + item.number;
+          t[252 /* ATELEPORTLVL */] = t[252 /* ATELEPORTLVL */] + item.number;
+          t[216 /* ATELEPORT */] = t[216 /* ATELEPORT */] + 1;
+        } else if (item.sval === sv.scroll_mass_banishment) t[254 /* AMASSBAN */] = t[254 /* AMASSBAN */] + item.number;
         break;
       case TV_ROD:
         noticeRod(c, item);
         break;
       case TV_WAND:
-        if (item.sval === sv.wand_teleport_away) t[221 /* ATPORTOTHER */] = t[221 /* ATPORTOTHER */] + item.pval;
+        if (item.sval === sv.wand_teleport_away) t[226 /* ATPORTOTHER */] = t[226 /* ATPORTOTHER */] + item.pval;
         if (item.sval === sv.wand_stinking_cloud && t[106 /* MAXDEPTH */] < 30)
-          t[257 /* GOOD_W_CHG */] = t[257 /* GOOD_W_CHG */] + item.pval;
+          t[262 /* GOOD_W_CHG */] = t[262 /* GOOD_W_CHG */] + item.pval;
         if (item.sval === sv.wand_magic_missile && t[106 /* MAXDEPTH */] < 30)
-          t[257 /* GOOD_W_CHG */] = t[257 /* GOOD_W_CHG */] + item.pval;
-        if (item.sval === sv.wand_annihilation) t[257 /* GOOD_W_CHG */] = t[257 /* GOOD_W_CHG */] + item.pval;
+          t[262 /* GOOD_W_CHG */] = t[262 /* GOOD_W_CHG */] + item.pval;
+        if (item.sval === sv.wand_annihilation) t[262 /* GOOD_W_CHG */] = t[262 /* GOOD_W_CHG */] + item.pval;
         break;
       case TV_STAFF:
-        if (item.sval === sv.staff_teleportation) t[212 /* AESCAPE */] = t[212 /* AESCAPE */] + item.number;
-        else if (item.sval === sv.staff_speed) t[218 /* ASPEED */] = t[218 /* ASPEED */] + item.pval;
-        else if (item.sval === sv.staff_healing) t[214 /* AHEAL */] = t[214 /* AHEAL */] + item.pval;
-        else if (item.sval === sv.staff_the_magi) t[219 /* ASTFMAGI */] = t[219 /* ASTFMAGI */] + item.pval;
-        else if (item.sval === sv.staff_destruction) t[220 /* ASTFDEST */] = t[220 /* ASTFDEST */] + item.pval;
-        else if (item.sval === sv.staff_power) t[256 /* GOOD_S_CHG */] = t[256 /* GOOD_S_CHG */] + item.number;
+        if (item.sval === sv.staff_teleportation) t[217 /* AESCAPE */] = t[217 /* AESCAPE */] + item.number;
+        else if (item.sval === sv.staff_speed) t[223 /* ASPEED */] = t[223 /* ASPEED */] + item.pval;
+        else if (item.sval === sv.staff_healing) t[219 /* AHEAL */] = t[219 /* AHEAL */] + item.pval;
+        else if (item.sval === sv.staff_the_magi) t[224 /* ASTFMAGI */] = t[224 /* ASTFMAGI */] + item.pval;
+        else if (item.sval === sv.staff_destruction) t[225 /* ASTFDEST */] = t[225 /* ASTFDEST */] + item.pval;
+        else if (item.sval === sv.staff_power) t[261 /* GOOD_S_CHG */] = t[261 /* GOOD_S_CHG */] + item.number;
         else if (item.sval === sv.staff_holiness) {
-          t[256 /* GOOD_S_CHG */] = t[256 /* GOOD_S_CHG */] + item.number;
-          t[214 /* AHEAL */] = t[214 /* AHEAL */] + item.pval;
+          t[261 /* GOOD_S_CHG */] = t[261 /* GOOD_S_CHG */] + item.number;
+          t[219 /* AHEAL */] = t[219 /* AHEAL */] + item.pval;
         }
         break;
       case TV_FLASK:
-        if (equip[SLOT_LIGHT]?.sval === sv.light_lantern) t[213 /* AFUEL */] = t[213 /* AFUEL */] + item.number;
+        if (equip[SLOT_LIGHT]?.sval === sv.light_lantern) t[218 /* AFUEL */] = t[218 /* AFUEL */] + item.number;
         break;
       case TV_LIGHT: {
         const light = equip[SLOT_LIGHT];
         if (item.sval === sv.light_torch && item.timeout >= 1 && light?.sval === sv.light_torch && present(light))
-          t[213 /* AFUEL */] = t[213 /* AFUEL */] + item.number;
+          t[218 /* AFUEL */] = t[218 /* AFUEL */] + item.number;
         break;
       }
       case TV_DIGGING:
         if (item.number > 0 && item.curses.length === 0 && t[63 /* DIG */] >= BORG_DIG)
-          t[255 /* ADIGGER */] = t[255 /* ADIGGER */] + item.number;
+          t[260 /* ADIGGER */] = t[260 /* ADIGGER */] + item.number;
         break;
       default:
         break;
@@ -8316,7 +9311,7 @@ function borgNoticeInventory(c, ctx) {
   }
   applySpellGrants(c);
   if (hasFlag2(equip[SLOT_LIGHT] ?? emptyItem(), "NO_FUEL") || c.cls === CLASS_NECROMANCER)
-    t[213 /* AFUEL */] = t[213 /* AFUEL */] + 1e3;
+    t[218 /* AFUEL */] = t[218 /* AFUEL */] + 1e3;
   if (t[10 /* CSTR */] < 18 + 100) d.needStatgain[0] = true;
   if (t[11 /* CINT */] < 18 + 100) d.needStatgain[1] = true;
   if (t[12 /* CWIS */] < 18 + 100) d.needStatgain[2] = true;
@@ -8335,7 +9330,7 @@ function noticeCurse(c, item, location) {
 }
 function noticeAmmo(c, item, location) {
   const { t } = c;
-  t[260 /* WEIGHT */] = t[260 /* WEIGHT */] + item.weight * item.number;
+  t[265 /* WEIGHT */] = t[265 /* WEIGHT */] + item.weight * item.number;
   t[151 /* AMMO_COUNT */] = t[151 /* AMMO_COUNT */] + item.number;
   if (item.tval !== t[152 /* AMMO_TVAL */]) return;
   t[155 /* AMISSILES */] = t[155 /* AMISSILES */] + item.number;
@@ -8346,7 +9341,7 @@ function noticeAmmo(c, item, location) {
   if (item.ego) t[156 /* AMISSILES_SPECIAL */] = t[156 /* AMISSILES_SPECIAL */] + item.number;
   if (perItemValue(item) <= 0 || t[154 /* AMMO_POWER */] < 3) return;
   if ((c.R.spells.equipsItem("act_firebrand") || c.R.spells.spellLegalFail("BRAND_AMMUNITION", 65)) && item.number >= 5 && !item.ego && !item.artifact && isIdent(item)) {
-    t[243 /* NEED_BRAND_WEAPON */] = t[243 /* NEED_BRAND_WEAPON */] + 20;
+    t[248 /* NEED_BRAND_WEAPON */] = t[248 /* NEED_BRAND_WEAPON */] + 20;
   }
 }
 function noticeFood(c, item) {
@@ -8369,17 +9364,17 @@ function noticeRod(c, item) {
   const sv = R2.svals;
   if (item.sval === sv.rod_recall) t[38 /* RECALL */] = t[38 /* RECALL */] + item.number * 100;
   else if (item.sval === sv.rod_detection) {
-    t[223 /* ADETTRAP */] = t[223 /* ADETTRAP */] + item.number * 100;
-    t[224 /* ADETDOOR */] = t[224 /* ADETDOOR */] + item.number * 100;
-    t[225 /* ADETEVIL */] = t[225 /* ADETEVIL */] + item.number * 100;
-  } else if (item.sval === sv.rod_illumination) t[228 /* ALITE */] = t[228 /* ALITE */] + item.number * 100;
-  else if (item.sval === sv.rod_speed) t[218 /* ASPEED */] = t[218 /* ASPEED */] + item.number * 100;
-  else if (item.sval === sv.rod_mapping) t[226 /* AMAGICMAP */] = t[226 /* AMAGICMAP */] + item.number * 100;
-  else if (item.sval === sv.rod_healing) t[214 /* AHEAL */] = t[214 /* AHEAL */] + item.number * 3;
+    t[228 /* ADETTRAP */] = t[228 /* ADETTRAP */] + item.number * 100;
+    t[229 /* ADETDOOR */] = t[229 /* ADETDOOR */] + item.number * 100;
+    t[230 /* ADETEVIL */] = t[230 /* ADETEVIL */] + item.number * 100;
+  } else if (item.sval === sv.rod_illumination) t[233 /* ALITE */] = t[233 /* ALITE */] + item.number * 100;
+  else if (item.sval === sv.rod_speed) t[223 /* ASPEED */] = t[223 /* ASPEED */] + item.number * 100;
+  else if (item.sval === sv.rod_mapping) t[231 /* AMAGICMAP */] = t[231 /* AMAGICMAP */] + item.number * 100;
+  else if (item.sval === sv.rod_healing) t[219 /* AHEAL */] = t[219 /* AHEAL */] + item.number * 3;
   else if (item.sval === sv.rod_light || item.sval === sv.rod_fire_bolt || item.sval === sv.rod_elec_bolt || item.sval === sv.rod_cold_bolt || item.sval === sv.rod_acid_bolt)
-    t[251 /* AROD1 */] = t[251 /* AROD1 */] + item.number;
+    t[256 /* AROD1 */] = t[256 /* AROD1 */] + item.number;
   else if (item.sval === sv.rod_drain_life || item.sval === sv.rod_fire_ball || item.sval === sv.rod_elec_ball || item.sval === sv.rod_cold_ball || item.sval === sv.rod_acid_ball)
-    t[252 /* AROD2 */] = t[252 /* AROD2 */] + item.number;
+    t[257 /* AROD2 */] = t[257 /* AROD2 */] + item.number;
 }
 function creditHas(c, item) {
   const { d, R: R2 } = c;
@@ -8410,81 +9405,81 @@ function applySpellGrants(c) {
   const fail = (sp, f) => s.spellLegalFail(sp, f);
   const eq = (a) => s.equipsItem(a);
   if (fail("REMOVE_HUNGER", 80) || fail("HERBAL_CURING", 80)) t[39 /* FOOD */] = t[39 /* FOOD */] + 1e3;
-  if (legal("IDENTIFY_RUNE")) t[217 /* AID */] = t[217 /* AID */] + 1e3;
-  if (legal("FIND_TRAPS_DOORS_STAIRS") || legal("DETECTION")) t[223 /* ADETTRAP */] = 1e3;
+  if (legal("IDENTIFY_RUNE")) t[222 /* AID */] = t[222 /* AID */] + 1e3;
+  if (legal("FIND_TRAPS_DOORS_STAIRS") || legal("DETECTION")) t[228 /* ADETTRAP */] = 1e3;
   if (legal("REVEAL_MONSTERS") || legal("DETECT_LIFE") || legal("DETECT_EVIL") || legal("READ_MINDS") || legal("DETECT_MONSTERS") || legal("SEEK_BATTLE"))
-    t[225 /* ADETEVIL */] = 1e3;
+    t[230 /* ADETEVIL */] = 1e3;
   if (legal("DETECTION") || eq("act_enlightenment") || eq("act_clairvoyance")) {
-    t[224 /* ADETDOOR */] = 1e3;
-    t[223 /* ADETTRAP */] = 1e3;
-    t[225 /* ADETEVIL */] = 1e3;
+    t[229 /* ADETDOOR */] = 1e3;
+    t[228 /* ADETTRAP */] = 1e3;
+    t[230 /* ADETEVIL */] = 1e3;
   }
-  if (legal("SENSE_INVISIBLE")) t[259 /* DINV */] = 1;
+  if (legal("SENSE_INVISIBLE")) t[264 /* DINV */] = 1;
   if (legal("SENSE_SURROUNDINGS") || eq("act_detect_all") || eq("act_mapping")) {
-    t[224 /* ADETDOOR */] = 1e3;
-    t[223 /* ADETTRAP */] = 1e3;
-    t[226 /* AMAGICMAP */] = 1e3;
+    t[229 /* ADETDOOR */] = 1e3;
+    t[228 /* ADETTRAP */] = 1e3;
+    t[231 /* AMAGICMAP */] = 1e3;
   }
   if (legal("LIGHT_ROOM") || eq("act_light") || eq("act_illumination") || legal("CALL_LIGHT"))
-    t[228 /* ALITE */] = t[228 /* ALITE */] + 1e3;
+    t[233 /* ALITE */] = t[233 /* ALITE */] + 1e3;
   if (legal("PROTECTION_FROM_EVIL") || eq("act_protevil") || eq("act_staff_holy"))
-    t[229 /* APFE */] = t[229 /* APFE */] + 1e3;
-  if (legal("GLYPH_OF_WARDING") || eq("act_glyph")) t[230 /* AGLYPH */] = t[230 /* AGLYPH */] + 1e3;
+    t[234 /* APFE */] = t[234 /* APFE */] + 1e3;
+  if (legal("GLYPH_OF_WARDING") || eq("act_glyph")) t[235 /* AGLYPH */] = t[235 /* AGLYPH */] + 1e3;
   if (legal("FIND_TRAPS_DOORS_STAIRS")) {
-    t[224 /* ADETDOOR */] = 1e3;
-    t[223 /* ADETTRAP */] = 1e3;
+    t[229 /* ADETDOOR */] = 1e3;
+    t[228 /* ADETTRAP */] = 1e3;
   }
   if (fail("ENCHANT_WEAPON", 65) || eq("act_enchant_weapon")) {
-    t[234 /* AENCH_TOH */] = t[234 /* AENCH_TOH */] + 1e3;
-    t[235 /* AENCH_TOD */] = t[235 /* AENCH_TOD */] + 1e3;
-    t[236 /* AENCH_SWEP */] = t[236 /* AENCH_SWEP */] + 1e3;
+    t[239 /* AENCH_TOH */] = t[239 /* AENCH_TOH */] + 1e3;
+    t[240 /* AENCH_TOD */] = t[240 /* AENCH_TOD */] + 1e3;
+    t[241 /* AENCH_SWEP */] = t[241 /* AENCH_SWEP */] + 1e3;
   }
-  if (eq("act_enchant_tohit")) t[234 /* AENCH_TOH */] = t[234 /* AENCH_TOH */] + 1e3;
-  if (eq("act_enchant_todam")) t[235 /* AENCH_TOD */] = t[235 /* AENCH_TOD */] + 1e3;
-  if (eq("act_firebrand") || fail("BRAND_AMMUNITION", 65)) t[239 /* ABRAND */] = t[239 /* ABRAND */] + 1e3;
+  if (eq("act_enchant_tohit")) t[239 /* AENCH_TOH */] = t[239 /* AENCH_TOH */] + 1e3;
+  if (eq("act_enchant_todam")) t[240 /* AENCH_TOD */] = t[240 /* AENCH_TOD */] + 1e3;
+  if (eq("act_firebrand") || fail("BRAND_AMMUNITION", 65)) t[244 /* ABRAND */] = t[244 /* ABRAND */] + 1e3;
   if (fail("ENCHANT_ARMOUR", 65) || eq("act_enchant_armor") || eq("act_enchant_armor2")) {
-    t[237 /* AENCH_ARM */] = t[237 /* AENCH_ARM */] + 1e3;
-    t[238 /* AENCH_SARM */] = t[238 /* AENCH_SARM */] + 1e3;
+    t[242 /* AENCH_ARM */] = t[242 /* AENCH_ARM */] + 1e3;
+    t[243 /* AENCH_SARM */] = t[243 /* AENCH_SARM */] + 1e3;
   }
   if (fail("TURN_STONE_TO_MUD", 40) || eq("act_stone_to_mud") || s.equipsRing(c.R.svals.ring_digging ?? -999))
-    t[255 /* ADIGGER */] = t[255 /* ADIGGER */] + 1;
+    t[260 /* ADIGGER */] = t[260 /* ADIGGER */] + 1;
   if (fail("WORD_OF_RECALL", 40) || t[105 /* CDEPTH */] === 100 && legal("WORD_OF_RECALL"))
     t[38 /* RECALL */] = t[38 /* RECALL */] + 1e3;
   if (eq("act_recall")) t[38 /* RECALL */] = t[38 /* RECALL */] + 1;
-  if (fail("TELEPORT_LEVEL", 20)) t[247 /* ATELEPORTLVL */] = t[247 /* ATELEPORTLVL */] + 1e3;
-  if (fail("PHASE_DOOR", 3)) t[210 /* APHASE */] = t[210 /* APHASE */] + 1e3;
-  if (eq("act_tele_phase")) t[210 /* APHASE */] = t[210 /* APHASE */] + 1;
+  if (fail("TELEPORT_LEVEL", 20)) t[252 /* ATELEPORTLVL */] = t[252 /* ATELEPORTLVL */] + 1e3;
+  if (fail("PHASE_DOOR", 3)) t[215 /* APHASE */] = t[215 /* APHASE */] + 1e3;
+  if (eq("act_tele_phase")) t[215 /* APHASE */] = t[215 /* APHASE */] + 1;
   if (fail("TELEPORT_SELF", 1) || fail("PORTAL", 1) || fail("SHADOW_SHIFT", 1) || fail("DIMENSION_DOOR", 1))
-    t[211 /* ATELEPORT */] = t[211 /* ATELEPORT */] + 1e3;
+    t[216 /* ATELEPORT */] = t[216 /* ATELEPORT */] + 1e3;
   if (eq("act_tele_long")) {
-    t[212 /* AESCAPE */] = t[212 /* AESCAPE */] + 1;
-    t[211 /* ATELEPORT */] = t[211 /* ATELEPORT */] + 1;
+    t[217 /* AESCAPE */] = t[217 /* AESCAPE */] + 1;
+    t[216 /* ATELEPORT */] = t[216 /* ATELEPORT */] + 1;
   }
-  if (fail("TELEPORT_OTHER", 40)) t[221 /* ATPORTOTHER */] = t[221 /* ATPORTOTHER */] + 1e3;
-  if (legal("HOLY_WORD")) t[248 /* AHWORD */] = t[248 /* AHWORD */] + 1e3;
+  if (fail("TELEPORT_OTHER", 40)) t[226 /* ATPORTOTHER */] = t[226 /* ATPORTOTHER */] + 1e3;
+  if (legal("HOLY_WORD")) t[253 /* AHWORD */] = t[253 /* AHWORD */] + 1e3;
   if (legal("HASTE_SELF") || eq("act_haste") || eq("act_haste1") || eq("act_haste2"))
-    t[218 /* ASPEED */] = t[218 /* ASPEED */] + 1e3;
-  if (eq("act_cure_light")) t[233 /* ACLW */] = t[233 /* ACLW */] + 1e3;
-  if (eq("act_cure_serious")) t[232 /* ACSW */] = t[232 /* ACSW */] + 1e3;
-  if (eq("act_cure_critical")) t[231 /* ACCW */] = t[231 /* ACCW */] + 1e3;
+    t[223 /* ASPEED */] = t[223 /* ASPEED */] + 1e3;
+  if (eq("act_cure_light")) t[238 /* ACLW */] = t[238 /* ACLW */] + 1e3;
+  if (eq("act_cure_serious")) t[237 /* ACSW */] = t[237 /* ACSW */] + 1e3;
+  if (eq("act_cure_critical")) t[236 /* ACCW */] = t[236 /* ACCW */] + 1e3;
   if (eq("act_cure_full") || eq("act_cure_full2") || eq("act_cure_nonorlybig") || eq("act_heal1") || eq("act_heal2") || eq("act_heal3") || legal("HEALING"))
-    t[214 /* AHEAL */] = t[214 /* AHEAL */] + 1e3;
+    t[219 /* AHEAL */] = t[219 /* AHEAL */] + 1e3;
   if (eq("act_cure_nonorlybig") || eq("act_restore_exp") || eq("act_restore_st_lev") || eq("act_restore_life"))
     t[126 /* HASFIXEXP */] = 1;
   if (legal("REMEMBRANCE") || eq("act_cure_nonorlybig") || eq("act_restore_exp") || eq("act_restore_st_lev") || eq("act_restore_life"))
     t[85 /* HLIFE */] = 1;
-  if (eq("act_recharge") || legal("RECHARGING")) t[227 /* ARECHARGE */] = t[227 /* ARECHARGE */] + 1e3;
+  if (eq("act_recharge") || legal("RECHARGING")) t[232 /* ARECHARGE */] = t[232 /* ARECHARGE */] + 1e3;
 }
 function finishNotice(c) {
   const { t, R: R2 } = c;
-  t[261 /* CARRY */] = BORG_ADJ_STR_WGT[t[15 /* STR_INDEX */]] * 100;
-  t[264 /* PREP_BIG_FIGHT */] = 0;
+  t[266 /* CARRY */] = BORG_ADJ_STR_WGT[t[15 /* STR_INDEX */]] * 100;
+  t[269 /* PREP_BIG_FIGHT */] = 0;
   if (t[106 /* MAXDEPTH */] >= 99) {
     let totalBigHeal = 0;
-    totalBigHeal += t[215 /* AEZHEAL */] + t[216 /* ALIFE */];
+    totalBigHeal += t[220 /* AEZHEAL */] + t[221 /* ALIFE */];
     totalBigHeal += R2.home.numHealTrue + R2.home.numEzhealTrue + R2.home.numLifeTrue;
-    if (totalBigHeal < 30 || R2.home.numSpeed + t[218 /* ASPEED */] < 15)
-      t[264 /* PREP_BIG_FIGHT */] = 1;
+    if (totalBigHeal < 30 || R2.home.numSpeed + t[223 /* ASPEED */] < 15)
+      t[269 /* PREP_BIG_FIGHT */] = 1;
   }
 }
 var TV_DIGGING = 6;
@@ -9068,7 +10063,7 @@ function powerHomeAux2(ctx, c) {
   }
   value += c.num_artifact * 500;
   value += c.num_ego * 5e3;
-  if (c.home_un_id) value += (c.home_un_id - st(ctx, 217 /* AID */)) * 1005;
+  if (c.home_un_id) value += (c.home_un_id - st(ctx, 222 /* AID */)) * 1005;
   return value;
 }
 function borgPowerHomeFrom(ctx, c) {
@@ -9093,7 +10088,7 @@ function borgPrepared(ctx, depth, opts = {}) {
   if (depth >= R2.cfg.noDeeper) return `No deeper ${R2.cfg.noDeeper}.`;
   if (t[107 /* KING */]) return null;
   if (!t[105 /* CDEPTH */]) return null;
-  if (depth >= 82 && R2.home.numEzheal + R2.home.numLife < 10 && t[215 /* AEZHEAL */] + t[216 /* ALIFE */] < 10) {
+  if (depth >= 82 && R2.home.numEzheal + R2.home.numLife < 10 && t[220 /* AEZHEAL */] + t[221 /* ALIFE */] < 10) {
     return `Scumming *Heal* potions (${10 - R2.home.numEzheal} to go).`;
   }
   if (depth >= 82 && t[106 /* MAXDEPTH */] >= 97) {
@@ -9102,9 +10097,9 @@ function borgPrepared(ctx, depth, opts = {}) {
       R2.home.numEzhealTrue = home.num_ezheal;
       R2.home.numLifeTrue = home.num_life;
     }
-    const heals = R2.home.numEzhealTrue + t[215 /* AEZHEAL */] + R2.home.numLifeTrue + t[216 /* ALIFE */];
+    const heals = R2.home.numEzhealTrue + t[220 /* AEZHEAL */] + R2.home.numLifeTrue + t[221 /* ALIFE */];
     if (heals < 30) return `Scumming *Heal* potions (${30 - heals} to go).`;
-    if (t[215 /* AEZHEAL */] + t[216 /* ALIFE */] < 30 && heals >= 30 && R2.home.numEzhealTrue >= 1 && t[106 /* MAXDEPTH */] >= 99) {
+    if (t[220 /* AEZHEAL */] + t[221 /* ALIFE */] < 30 && heals >= 30 && R2.home.numEzhealTrue >= 1 && t[106 /* MAXDEPTH */] >= 99) {
       return `Collect from house (${R2.home.numEzhealTrue + R2.home.numLifeTrue} potions).`;
     }
   }
@@ -9123,7 +10118,7 @@ function borgPreparedAux(t, d, R2, depth) {
   if (t[26 /* LIGHT */] < 1) return "1 Lite";
   if (t[39 /* FOOD */] < 5) return "5 Food";
   if (depth <= 1) return null;
-  if (t[213 /* AFUEL */] < 5 && !t[26 /* LIGHT */]) return "5 Fuel";
+  if (t[218 /* AFUEL */] < 5 && !t[26 /* LIGHT */]) return "5 Fuel";
   if (!risky) {
     if (t[28 /* MAXHP */] < 30) return "30 hp";
   }
@@ -9159,7 +10154,7 @@ function borgPreparedAux(t, d, R2, depth) {
         break;
     }
   }
-  if (t[36 /* MAXCLEVEL */] < 30 && t[233 /* ACLW */] + t[232 /* ACSW */] + t[231 /* ACCW */] < 2)
+  if (t[36 /* MAXCLEVEL */] < 30 && t[238 /* ACLW */] + t[237 /* ACSW */] + t[236 /* ACCW */] < 2)
     return "2 cure";
   if (depth <= 4) return null;
   if (!risky && t[105 /* CDEPTH */]) {
@@ -9193,12 +10188,12 @@ function borgPreparedAux(t, d, R2, depth) {
         break;
     }
   }
-  if (t[36 /* MAXCLEVEL */] < 30 && t[233 /* ACLW */] + t[232 /* ACSW */] + t[231 /* ACCW */] < 2)
+  if (t[36 /* MAXCLEVEL */] < 30 && t[238 /* ACLW */] + t[237 /* ACSW */] + t[236 /* ACCW */] < 2)
     return "2 cures (clw + csw + ccw)";
   if (t[38 /* RECALL */] < 1) return "1 recall";
   if (depth <= 9) return null;
   if (t[26 /* LIGHT */] < 2 && cls !== CLASS_NECROMANCER) return "2 light radius";
-  if (t[211 /* ATELEPORT */] + t[212 /* AESCAPE */] < 2) return "2 tele + teleport staffs";
+  if (t[216 /* ATELEPORT */] + t[217 /* AESCAPE */] < 2) return "2 tele + teleport staffs";
   if (!risky) {
     switch (cls) {
       case CLASS_WARRIOR:
@@ -9219,8 +10214,8 @@ function borgPreparedAux(t, d, R2, depth) {
         break;
     }
   }
-  if (t[36 /* MAXCLEVEL */] < 30 && t[231 /* ACCW */] < 3) return "ccw < 3";
-  if (!t[51 /* SINV */] && !t[259 /* DINV */] && !t[37 /* ESP */]) return "See Invis : ESP";
+  if (t[36 /* MAXCLEVEL */] < 30 && t[236 /* ACCW */] < 3) return "ccw < 3";
+  if (!t[51 /* SINV */] && !t[264 /* DINV */] && !t[37 /* ESP */]) return "See Invis : ESP";
   if (depth <= 19) return null;
   if (!t[86 /* FRACT */]) return "free action";
   if (depth <= 20) return null;
@@ -9270,8 +10265,8 @@ function borgPreparedAux(t, d, R2, depth) {
   if (!t[88 /* SRCOLD */]) return "resist cold";
   if (!t[89 /* SRELEC */]) return "resist elec";
   if (!t[90 /* SRACID */]) return "resist acid";
-  if (t[211 /* ATELEPORT */] + t[212 /* AESCAPE */] < 6) return "6 tell + telep staffs";
-  if (t[36 /* MAXCLEVEL */] < 30 && t[231 /* ACCW */] + t[232 /* ACSW */] < 10) return "10 ccw + csw";
+  if (t[216 /* ATELEPORT */] + t[217 /* AESCAPE */] < 6) return "6 tell + telep staffs";
+  if (t[36 /* MAXCLEVEL */] < 30 && t[236 /* ACCW */] + t[237 /* ACSW */] < 10) return "10 ccw + csw";
   if (depth <= 33) return null;
   if (t[36 /* MAXCLEVEL */] < 40 && !risky) return "level 40";
   if (depth <= 39) return null;
@@ -9283,7 +10278,7 @@ function borgPreparedAux(t, d, R2, depth) {
   if (t[4 /* CON */] < 16) return "con < 16";
   if (depth <= 45) return null;
   if (t[44 /* SPEED */] < 115) return "+5 speed";
-  if (t[214 /* AHEAL */] < 1 && t[215 /* AEZHEAL */] < 1) return "1 heal";
+  if (t[219 /* AHEAL */] < 1 && t[220 /* AEZHEAL */] < 1) return "1 heal";
   if (!risky && t[28 /* MAXHP */] < 500) return "HP 500";
   if (t[0 /* STR */] < 18 + 40) return "str < 18(40)";
   if (spellStat !== -1 && t[0 /* STR */ + spellStat] < 18 + 100)
@@ -9292,7 +10287,7 @@ function borgPreparedAux(t, d, R2, depth) {
   if (t[4 /* CON */] < 18 + 60) return "con < 18 (60)";
   if (!t[103 /* SHLIFE */] && t[36 /* MAXCLEVEL */] < 50) return "hold life";
   if (depth <= 55) return null;
-  if (t[214 /* AHEAL */] < 2 && t[215 /* AEZHEAL */] < 1) return "2 heal + *heal*";
+  if (t[219 /* AHEAL */] < 2 && t[220 /* AEZHEAL */] < 1) return "2 heal + *heal*";
   if (!t[95 /* SRBLIND */]) return "resist blind";
   if (!t[37 /* ESP */]) return "ESP";
   if (depth <= 59) return null;
@@ -9307,8 +10302,8 @@ function borgPreparedAux(t, d, R2, depth) {
     if (t[31 /* MAXSP */] > 100 && has(d, "potion_restore_mana") < 15)
       return "10 restore mana";
     if (has(d, "potion_healing") < 5) return "5 Heal";
-    if (t[215 /* AEZHEAL */] + t[216 /* ALIFE */] < 15) return "15 *heal* or life";
-    if (t[218 /* ASPEED */] < 10) return "10 speed potions";
+    if (t[220 /* AEZHEAL */] + t[221 /* ALIFE */] < 15) return "15 *heal* or life";
+    if (t[223 /* ASPEED */] < 10) return "10 speed potions";
   }
   if (depth <= 127) return null;
   return null;
@@ -9320,34 +10315,34 @@ function borgRestock(ctx, depth, opts = {}) {
   const cls = t[25 /* CLASS */];
   if (ctx.world.self.readyMorgoth === -1) ctx.world.self.readyMorgoth = 0;
   if (t[26 /* LIGHT */] < 1) return "restock light radius < 1";
-  if (t[213 /* AFUEL */] < 1 && !t[26 /* LIGHT */]) return "restock fuel";
+  if (t[218 /* AFUEL */] < 1 && !t[26 /* LIGHT */]) return "restock fuel";
   if (depth <= 1) return null;
-  if (t[213 /* AFUEL */] < 2 && !t[26 /* LIGHT */]) return "restock fuel < 2";
+  if (t[218 /* AFUEL */] < 2 && !t[26 /* LIGHT */]) return "restock fuel < 2";
   if (t[39 /* FOOD */] < 3) return "restock food < 3";
   if (depth <= 3) return null;
   if (depth <= 5) return null;
-  if (t[210 /* APHASE */] < 1) return "restock phase door";
-  if (t[36 /* MAXCLEVEL */] < 30 && t[233 /* ACLW */] + t[232 /* ACSW */] + t[231 /* ACCW */] < 1)
+  if (t[215 /* APHASE */] < 1) return "restock phase door";
+  if (t[36 /* MAXCLEVEL */] < 30 && t[238 /* ACLW */] + t[237 /* ACSW */] + t[236 /* ACCW */] < 1)
     return "restock clw+csw+ccw";
   if (depth <= 9) return null;
   if (t[26 /* LIGHT */] < 2 && cls !== CLASS_NECROMANCER) return "2 light radius";
-  if (t[36 /* MAXCLEVEL */] < 30 && t[233 /* ACLW */] + t[232 /* ACSW */] + t[231 /* ACCW */] < 2)
+  if (t[36 /* MAXCLEVEL */] < 30 && t[238 /* ACLW */] + t[237 /* ACSW */] + t[236 /* ACCW */] < 2)
     return "restock clw + csw + ccw ";
-  if (t[211 /* ATELEPORT */] + t[212 /* AESCAPE */] < 2) return "restock tele + tele staff < 2";
+  if (t[216 /* ATELEPORT */] + t[217 /* AESCAPE */] < 2) return "restock tele + tele staff < 2";
   if (depth <= 19) return null;
-  if (t[36 /* MAXCLEVEL */] < 30 && t[232 /* ACSW */] + t[231 /* ACCW */] < 4)
+  if (t[36 /* MAXCLEVEL */] < 30 && t[237 /* ACSW */] + t[236 /* ACCW */] < 4)
     return "restock csw + ccw < 4";
-  if (t[211 /* ATELEPORT */] + t[212 /* AESCAPE */] < 4)
+  if (t[216 /* ATELEPORT */] + t[217 /* AESCAPE */] < 4)
     return "restock 4 > teleport + teleport staff ";
   if (depth <= 35) return null;
-  if (t[211 /* ATELEPORT */] + t[247 /* ATELEPORTLVL */] < 2)
+  if (t[216 /* ATELEPORT */] + t[252 /* ATELEPORTLVL */] < 2)
     return "restock teleport + teleport level scrolls";
   if (depth <= 45) return null;
   if (depth <= 64) return null;
-  if (t[214 /* AHEAL */] + has(d, "rod_healing") + t[215 /* AEZHEAL */] < 1)
+  if (t[219 /* AHEAL */] + has(d, "rod_healing") + t[220 /* AEZHEAL */] < 1)
     return "restock heal";
   if (depth <= 99) return null;
-  if (ctx.world.clock - getFightState(ctx.world).began < 10 && t[215 /* AEZHEAL */] < 15)
+  if (ctx.world.clock - getFightState(ctx.world).began < 10 && t[220 /* AEZHEAL */] < 15)
     return "restock *heal*";
   void R2;
   return null;
@@ -9413,10 +10408,16 @@ function powerEquipment(t, _d, R2, equip, cls) {
   if (t[196 /* WS_DEMON */] && !t[202 /* WK_DEMON */]) value += Math.trunc(dam * 3 / 2);
   if (t[200 /* WS_DRAGON */] && !t[203 /* WK_DRAGON */]) value += Math.trunc(dam * 6 / 2);
   if (t[199 /* WS_GIANT */]) value += Math.trunc(dam * 4 / 2);
-  if (t[205 /* WB_ACID */]) value += Math.trunc(dam * 4 / 2);
-  if (t[206 /* WB_ELEC */]) value += Math.trunc(dam * 5 / 2);
-  if (t[207 /* WB_FIRE */]) value += Math.trunc(dam * 3 / 2);
-  if (t[208 /* WB_COLD */]) value += Math.trunc(dam * 3 / 2);
+  if (t[205 /* WB_ACID2 */]) value += Math.trunc(dam * 4 / 2);
+  if (t[206 /* WB_ELEC2 */]) value += Math.trunc(dam * 5 / 2);
+  if (t[207 /* WB_FIRE2 */]) value += Math.trunc(dam * 4 / 2);
+  if (t[208 /* WB_COLD2 */]) value += Math.trunc(dam * 4 / 2);
+  if (t[209 /* WB_POIS2 */]) value += Math.trunc(dam * 6 / 2);
+  if (t[210 /* WB_ACID */]) value += Math.trunc(dam * 5 / 2);
+  if (t[211 /* WB_ELEC */]) value += Math.trunc(dam * 6 / 2);
+  if (t[212 /* WB_FIRE */]) value += Math.trunc(dam * 5 / 2);
+  if (t[213 /* WB_COLD */]) value += Math.trunc(dam * 5 / 2);
+  if (t[214 /* WB_POIS */]) value += Math.trunc(dam * 7 / 2);
   if (t[197 /* WS_ORC */]) value += Math.trunc(dam * 1 / 2);
   if (t[198 /* WS_TROLL */]) value += Math.trunc(dam * 2 / 2);
   if (t[197 /* WS_ORC */] && !t[194 /* WS_EVIL */]) value += Math.trunc(dam * 1 / 2);
@@ -9494,7 +10495,7 @@ function powerEquipment(t, _d, R2, equip, cls) {
   } else if (t[49 /* FEATH */]) value += 50;
   if (t[26 /* LIGHT */]) value += 2e3;
   if (t[37 /* ESP */] && t[51 /* SINV */]) value += 500;
-  if (!t[259 /* DINV */] && t[51 /* SINV */]) value += 5e3;
+  if (!t[264 /* DINV */] && t[51 /* SINV */]) value += 5e3;
   if (t[86 /* FRACT */]) value += 1e4;
   if (t[36 /* MAXCLEVEL */] < 50) {
     if (t[85 /* HLIFE */]) value += 2e3;
@@ -9591,8 +10592,8 @@ function powerEquipment(t, _d, R2, equip, cls) {
   if (t[173 /* CRSTWEP */]) value -= 1e5;
   if (t[185 /* CRSAIRSWING */]) value -= 1e4;
   if (t[192 /* CRSUNKNO */]) value -= 9999999;
-  value += 3e3 * t[258 /* MULTIPLE_BONUSES */];
-  value += 1e4 * t[253 /* WORN_NEED_ID */];
+  value += 3e3 * t[263 /* MULTIPLE_BONUSES */];
+  value += 1e4 * t[258 /* WORN_NEED_ID */];
   value += activationReward(ctx_activation(), t, cls);
   if (t[15 /* STR_INDEX */] < 15) {
     if (wgt(equip[SLOT_BODY2]) > 200) value -= (wgt(equip[SLOT_BODY2]) - 200) * 15;
@@ -9655,8 +10656,8 @@ function powerInventory(ctx, t, d, R2, equip, cls) {
   let value = 0;
   let k = 0;
   const munchGate = cfg.munchkinStart && t[36 /* MAXCLEVEL */] < cfg.munchkinLevel;
-  for (k = 0; k < 6 && k < t[213 /* AFUEL */]; k++) value += 6e4;
-  if (t[0 /* STR */] >= 15) for (; k < 10 && k < t[213 /* AFUEL */]; k++) value += 6e3 - k * 100;
+  for (k = 0; k < 6 && k < t[218 /* AFUEL */]; k++) value += 6e4;
+  if (t[0 /* STR */] >= 15) for (; k < 10 && k < t[218 /* AFUEL */]; k++) value += 6e3 - k * 100;
   if ((t[109 /* ISHUNGRY */] || t[108 /* ISWEAK */]) && t[39 /* FOOD */]) value += 1e5;
   for (k = 0; k < 7 && k < t[39 /* FOOD */]; k++) value += 5e4;
   if (t[0 /* STR */] >= 15) for (; k < 10 && k < t[39 /* FOOD */]; k++) value += 200;
@@ -9664,46 +10665,46 @@ function powerInventory(ctx, t, d, R2, equip, cls) {
     for (k = 0; k < 15 && k < t[39 /* FOOD */]; k++) value += 700;
   for (k = 0; k < 7 && k < t[40 /* FOOD_HI */]; k++) value += 52;
   for (k = 0; k < 15 && k < t[41 /* FOOD_LO */]; k++) value -= 2;
-  if ((t[116 /* ISCUT */] || t[115 /* ISPOISONED */]) && t[231 /* ACCW */]) value += 1e5;
-  if ((t[116 /* ISCUT */] || t[115 /* ISPOISONED */]) && t[214 /* AHEAL */]) value += 5e4;
-  if ((t[116 /* ISCUT */] || t[115 /* ISPOISONED */]) && t[232 /* ACSW */])
-    for (k = 0; k < 5 && k < t[232 /* ACSW */]; k++) value += 25e3;
-  if (t[115 /* ISPOISONED */] && t[222 /* ACUREPOIS */]) value += 15e3;
-  if (!t[68 /* IPOIS */] && t[222 /* ACUREPOIS */] <= 20) {
-    if (!munchGate) for (; k < 4 && k < t[246 /* ARESPOIS */]; k++) value += 300;
+  if ((t[116 /* ISCUT */] || t[115 /* ISPOISONED */]) && t[236 /* ACCW */]) value += 1e5;
+  if ((t[116 /* ISCUT */] || t[115 /* ISPOISONED */]) && t[219 /* AHEAL */]) value += 5e4;
+  if ((t[116 /* ISCUT */] || t[115 /* ISPOISONED */]) && t[237 /* ACSW */])
+    for (k = 0; k < 5 && k < t[237 /* ACSW */]; k++) value += 25e3;
+  if (t[115 /* ISPOISONED */] && t[227 /* ACUREPOIS */]) value += 15e3;
+  if (!t[68 /* IPOIS */] && t[227 /* ACUREPOIS */] <= 20) {
+    if (!munchGate) for (; k < 4 && k < t[251 /* ARESPOIS */]; k++) value += 300;
   }
   if (cls === CLASS_WARRIOR && t[106 /* MAXDEPTH */] > 20) {
     k = 0;
     if (!munchGate) {
-      if (!t[64 /* IFIRE */]) for (; k < 4 && k < t[244 /* ARESHEAT */]; k++) value += 500;
+      if (!t[64 /* IFIRE */]) for (; k < 4 && k < t[249 /* ARESHEAT */]; k++) value += 500;
       k = 0;
-      if (!t[66 /* ICOLD */]) for (; k < 4 && k < t[245 /* ARESCOLD */]; k++) value += 500;
-      if (!t[68 /* IPOIS */]) for (; k < 4 && k < t[246 /* ARESPOIS */]; k++) value += 500;
+      if (!t[66 /* ICOLD */]) for (; k < 4 && k < t[250 /* ARESCOLD */]; k++) value += 500;
+      if (!t[68 /* IPOIS */]) for (; k < 4 && k < t[251 /* ARESPOIS */]; k++) value += 500;
     }
   }
   k = 0;
   if (t[35 /* CLEVEL */] >= 10) {
-    for (; k < 5 && k < t[217 /* AID */]; k++) value += 6e3;
-    if (t[0 /* STR */] >= 15) for (; k < 15 && k < t[217 /* AID */]; k++) value += 600;
+    for (; k < 5 && k < t[222 /* AID */]; k++) value += 6e3;
+    if (t[0 /* STR */] >= 15) for (; k < 15 && k < t[222 /* AID */]; k++) value += 600;
   }
-  if (t[254 /* ALL_NEED_ID */]) {
-    for (k = 0; k < t[254 /* ALL_NEED_ID */] && k < t[217 /* AID */]; k++) value += 6e3;
+  if (t[259 /* ALL_NEED_ID */]) {
+    for (k = 0; k < t[259 /* ALL_NEED_ID */] && k < t[222 /* AID */]; k++) value += 6e3;
   }
   k = 0;
   if (!munchGate) {
-    for (; k < 10 && k < t[229 /* APFE */]; k++) value += 1e4;
-    for (; k < 25 && k < t[229 /* APFE */]; k++) value += 2e3;
+    for (; k < 10 && k < t[234 /* APFE */]; k++) value += 1e4;
+    for (; k < 25 && k < t[234 /* APFE */]; k++) value += 2e3;
   }
   k = 0;
-  for (; k < 10 && k < t[230 /* AGLYPH */]; k++) value += 1e4;
-  for (; k < 25 && k < t[230 /* AGLYPH */]; k++) value += 2e3;
+  for (; k < 10 && k < t[235 /* AGLYPH */]; k++) value += 1e4;
+  for (; k < 25 && k < t[235 /* AGLYPH */]; k++) value += 2e3;
   if (t[106 /* MAXDEPTH */] >= 100) {
     k = 0;
-    for (; k < 10 && k < t[230 /* AGLYPH */]; k++) value += 2500;
-    for (; k < 75 && k < t[230 /* AGLYPH */]; k++) value += 2500;
+    for (; k < 10 && k < t[235 /* AGLYPH */]; k++) value += 2500;
+    for (; k < 75 && k < t[235 /* AGLYPH */]; k++) value += 2500;
   }
   if (t[106 /* MAXDEPTH */] >= 100) {
-    for (k = 0; k < 99 && k < t[249 /* AMASSBAN */]; k++) value += 2500;
+    for (k = 0; k < 99 && k < t[254 /* AMASSBAN */]; k++) value += 2500;
   }
   if (t[35 /* CLEVEL */] > 7 && !munchGate) {
     k = 0;
@@ -9712,40 +10713,40 @@ function powerInventory(ctx, t, d, R2, equip, cls) {
     if (t[106 /* MAXDEPTH */] >= 50 && has(d, "rod_recall")) value += 12e3;
   }
   k = 1;
-  if (t[210 /* APHASE */]) value += 5e4;
+  if (t[215 /* APHASE */]) value += 5e4;
   if (!munchGate) {
-    for (; k < 8 && k < t[210 /* APHASE */]; k++) value += 500;
-    if (t[0 /* STR */] >= 15) for (; k < 15 && k < t[210 /* APHASE */]; k++) value += 500;
+    for (; k < 8 && k < t[215 /* APHASE */]; k++) value += 500;
+    if (t[0 /* STR */] >= 15) for (; k < 15 && k < t[215 /* APHASE */]; k++) value += 500;
   }
   k = 0;
   if (!munchGate) {
-    for (; k < 2 && k < t[212 /* AESCAPE */]; k++) value += 1e4;
+    for (; k < 2 && k < t[217 /* AESCAPE */]; k++) value += 1e4;
     if (t[106 /* MAXDEPTH */] > 70) {
       k = 0;
-      for (; k < 3 && k < t[212 /* AESCAPE */]; k++) value += 1e4;
+      for (; k < 3 && k < t[217 /* AESCAPE */]; k++) value += 1e4;
     }
   }
   k = 0;
-  if (t[35 /* CLEVEL */] >= 3 && t[211 /* ATELEPORT */]) value += 1e4;
-  if (t[35 /* CLEVEL */] >= 7) for (; k < 3 && k < t[211 /* ATELEPORT */]; k++) value += 1e4;
-  if (t[35 /* CLEVEL */] >= 30) for (; k < 10 && k < t[211 /* ATELEPORT */]; k++) value += 1e4;
+  if (t[35 /* CLEVEL */] >= 3 && t[216 /* ATELEPORT */]) value += 1e4;
+  if (t[35 /* CLEVEL */] >= 7) for (; k < 3 && k < t[216 /* ATELEPORT */]; k++) value += 1e4;
+  if (t[35 /* CLEVEL */] >= 30) for (; k < 10 && k < t[216 /* ATELEPORT */]; k++) value += 1e4;
   k = 0;
   if (t[35 /* CLEVEL */] >= 15)
-    for (; k < 5 && k < t[247 /* ATELEPORTLVL */]; k++) value += 5e3;
+    for (; k < 5 && k < t[252 /* ATELEPORTLVL */]; k++) value += 5e3;
   if (cls === CLASS_WARRIOR || cls === CLASS_ROGUE || cls === CLASS_BLACKGUARD) {
-    for (k = 0; k < 15 && k < t[214 /* AHEAL */]; k++) value += 8e3;
+    for (k = 0; k < 15 && k < t[219 /* AHEAL */]; k++) value += 8e3;
     k = 0;
     if (t[106 /* MAXDEPTH */] >= 46) {
-      const lim = t[264 /* PREP_BIG_FIGHT */] ? 1 : 2;
-      for (; k < lim && k < t[215 /* AEZHEAL */]; k++) value += 1e4;
+      const lim = t[269 /* PREP_BIG_FIGHT */] ? 1 : 2;
+      for (; k < lim && k < t[220 /* AEZHEAL */]; k++) value += 1e4;
     }
     for (k = 0; k < 6 && k < has(d, "rod_healing"); k++) value += 2e4;
   } else if (cls === CLASS_RANGER || cls === CLASS_PALADIN || cls === CLASS_NECROMANCER || cls === CLASS_MAGE) {
-    for (k = 0; k < 10 && k < t[214 /* AHEAL */]; k++) value += 4e3;
+    for (k = 0; k < 10 && k < t[219 /* AHEAL */]; k++) value += 4e3;
     k = 0;
     if (t[106 /* MAXDEPTH */] >= 46) {
-      const lim = t[264 /* PREP_BIG_FIGHT */] ? 1 : 2;
-      for (; k < lim && k < t[215 /* AEZHEAL */]; k++) value += 1e4;
+      const lim = t[269 /* PREP_BIG_FIGHT */] ? 1 : 2;
+      for (; k < lim && k < t[220 /* AEZHEAL */]; k++) value += 1e4;
     }
     if (cls === CLASS_PALADIN)
       for (k = 0; k < 3 && k < has(d, "potion_healing"); k++) value += 5e3;
@@ -9756,37 +10757,37 @@ function powerInventory(ctx, t, d, R2, equip, cls) {
     for (k = 0; k < 5 && k < has(d, "potion_healing"); k++) value += 2e3;
     k = 0;
     if (t[106 /* MAXDEPTH */] >= 46) {
-      const lim = t[264 /* PREP_BIG_FIGHT */] ? 1 : 2;
-      for (; k < lim && k < t[215 /* AEZHEAL */]; k++) value += 1e4;
+      const lim = t[269 /* PREP_BIG_FIGHT */] ? 1 : 2;
+      for (; k < lim && k < t[220 /* AEZHEAL */]; k++) value += 1e4;
     }
   }
-  if (t[106 /* MAXDEPTH */] >= 99 && !t[264 /* PREP_BIG_FIGHT */]) {
+  if (t[106 /* MAXDEPTH */] >= 99 && !t[269 /* PREP_BIG_FIGHT */]) {
     for (k = 0; k < 99 && k < has(d, "potion_healing"); k++) value += 8e3;
-    for (k = 0; k < 99 && k < t[215 /* AEZHEAL */]; k++) value += 1e4;
-    for (k = 0; k < 99 && k < t[218 /* ASPEED */]; k++) value += 8e3;
-    for (k = 0; k < 99 && k < t[216 /* ALIFE */]; k++) value += 1e4;
+    for (k = 0; k < 99 && k < t[220 /* AEZHEAL */]; k++) value += 1e4;
+    for (k = 0; k < 99 && k < t[223 /* ASPEED */]; k++) value += 8e3;
+    for (k = 0; k < 99 && k < t[221 /* ALIFE */]; k++) value += 1e4;
     if (cls !== CLASS_WARRIOR)
       for (k = 0; k < 99 && k < has(d, "potion_restore_mana"); k++) value += 5e3;
     for (k = 0; k < 40 && k < has(d, "mush_stoneskin"); k++) value += 5e3;
-    if (t[263 /* SAURON_DEAD */])
-      for (k = 0; k < 99 && k < t[249 /* AMASSBAN */]; k++) value += 2500;
+    if (t[268 /* SAURON_DEAD */])
+      for (k = 0; k < 99 && k < t[254 /* AMASSBAN */]; k++) value += 2500;
   }
   if (t[31 /* MAXSP */] > 100) {
     for (k = 0; k < 10 && k < has(d, "potion_restore_mana"); k++) value += 4e3;
-    for (k = 0; k < 100 && k < t[219 /* ASTFMAGI */]; k++) value += 4e3;
+    for (k = 0; k < 100 && k < t[224 /* ASTFMAGI */]; k++) value += 4e3;
   }
   if (t[35 /* CLEVEL */] < 35 && t[35 /* CLEVEL */] > 10) {
-    for (k = 0; k < 10 && k < t[231 /* ACCW */]; k++) value += 5e3;
+    for (k = 0; k < 10 && k < t[236 /* ACCW */]; k++) value += 5e3;
   } else if (t[35 /* CLEVEL */] >= 35) {
-    for (k = 0; k < 10 && k < t[231 /* ACCW */]; k++) value += 5e3;
-    if (t[0 /* STR */] > 15) for (; k < 15 && k < t[231 /* ACCW */]; k++) value += 500;
+    for (k = 0; k < 10 && k < t[236 /* ACCW */]; k++) value += 5e3;
+    if (t[0 /* STR */] > 15) for (; k < 15 && k < t[236 /* ACCW */]; k++) value += 500;
   }
-  if (t[231 /* ACCW */] < 5 && t[36 /* MAXCLEVEL */] > 10 && (t[35 /* CLEVEL */] < 35 || !t[78 /* RCONF */])) {
-    for (k = 0; k < 7 && k < t[232 /* ACSW */]; k++) value += 50;
-    if (t[0 /* STR */] > 15) for (; k < 10 && k < t[232 /* ACSW */]; k++) value += 5;
+  if (t[236 /* ACCW */] < 5 && t[36 /* MAXCLEVEL */] > 10 && (t[35 /* CLEVEL */] < 35 || !t[78 /* RCONF */])) {
+    for (k = 0; k < 7 && k < t[237 /* ACSW */]; k++) value += 50;
+    if (t[0 /* STR */] > 15) for (; k < 10 && k < t[237 /* ACSW */]; k++) value += 5;
   }
-  if (t[231 /* ACCW */] + t[232 /* ACSW */] < 5 && t[35 /* CLEVEL */] < 8) {
-    for (k = 0; k < 5 && k < t[233 /* ACLW */]; k++) value += 550;
+  if (t[236 /* ACCW */] + t[237 /* ACSW */] < 5 && t[35 /* CLEVEL */] < 8) {
+    for (k = 0; k < 5 && k < t[238 /* ACLW */]; k++) value += 550;
   }
   if (!t[78 /* RCONF */]) {
     if (!(cfg.munchkinStart && t[36 /* MAXCLEVEL */] < 10))
@@ -9797,21 +10798,21 @@ function powerInventory(ctx, t, d, R2, equip, cls) {
       for (k = 0; k < 5 && k < t[43 /* FOOD_CURE_BLIND */]; k++) value += 300;
   }
   if (!t[73 /* RPOIS */]) {
-    if (!munchGate) for (k = 0; k < 5 && k < t[222 /* ACUREPOIS */]; k++) value += 250;
+    if (!munchGate) for (k = 0; k < 5 && k < t[227 /* ACUREPOIS */]; k++) value += 250;
   }
-  for (k = 0; k < 1 && k < t[223 /* ADETTRAP */]; k++) value += 4e3;
-  for (k = 0; k < 1 && k < t[224 /* ADETDOOR */]; k++) value += 2e3;
-  if (!t[37 /* ESP */]) for (k = 0; k < 1 && k < t[225 /* ADETEVIL */]; k++) value += 1e3;
-  for (k = 0; k < 1 && k < t[226 /* AMAGICMAP */]; k++) value += 4e3;
+  for (k = 0; k < 1 && k < t[228 /* ADETTRAP */]; k++) value += 4e3;
+  for (k = 0; k < 1 && k < t[229 /* ADETDOOR */]; k++) value += 2e3;
+  if (!t[37 /* ESP */]) for (k = 0; k < 1 && k < t[230 /* ADETEVIL */]; k++) value += 1e3;
+  for (k = 0; k < 1 && k < t[231 /* AMAGICMAP */]; k++) value += 4e3;
   if (cls !== CLASS_NECROMANCER)
-    for (k = 0; k < 1 && k < t[228 /* ALITE */]; k++) value += 1e3;
+    for (k = 0; k < 1 && k < t[233 /* ALITE */]; k++) value += 1e3;
   if (t[106 /* MAXDEPTH */] >= 100) {
     k = 0;
     for (; k < 10 && k < has(d, "scroll_mass_banishment"); k++) value += 1e4;
     for (; k < 25 && k < has(d, "scroll_mass_banishment"); k++) value += 2e3;
   }
-  if (!munchGate) for (k = 0; k < 20 && k < t[218 /* ASPEED */]; k++) value += 5e3;
-  if (t[227 /* ARECHARGE */] && t[106 /* MAXDEPTH */] < 99) value += 5e3;
+  if (!munchGate) for (k = 0; k < 20 && k < t[223 /* ASPEED */]; k++) value += 5e3;
+  if (t[232 /* ARECHARGE */] && t[106 /* MAXDEPTH */] < 99) value += 5e3;
   if (cls === CLASS_RANGER || cls === CLASS_WARRIOR) {
     for (k = 0; k < 40 && k < t[155 /* AMISSILES */]; k++) value += 100;
     if (t[0 /* STR */] > 15 && t[0 /* STR */] <= 18)
@@ -9826,21 +10827,21 @@ function powerInventory(ctx, t, d, R2, equip, cls) {
   }
   value -= 1e3 * t[157 /* AMISSILES_CURSED */];
   value += 100 * t[156 /* AMISSILES_SPECIAL */];
-  if (t[220 /* ASTFDEST */]) value += 5e3;
-  for (k = 0; k < 9 && k < t[220 /* ASTFDEST */]; k++) value += 200;
-  if (t[221 /* ATPORTOTHER */]) value += 5e3;
-  if (cls === CLASS_WARRIOR && t[221 /* ATPORTOTHER */]) value += 5e4;
-  for (k = 0; k < 15 && k < t[221 /* ATPORTOTHER */]; k++) value += 5e3;
+  if (t[225 /* ASTFDEST */]) value += 5e3;
+  for (k = 0; k < 9 && k < t[225 /* ASTFDEST */]; k++) value += 200;
+  if (t[226 /* ATPORTOTHER */]) value += 5e3;
+  if (cls === CLASS_WARRIOR && t[226 /* ATPORTOTHER */]) value += 5e4;
+  for (k = 0; k < 15 && k < t[226 /* ATPORTOTHER */]; k++) value += 5e3;
   if ((has(d, "wand_magic_missile") || has(d, "wand_stinking_cloud")) && t[106 /* MAXDEPTH */] < 30)
     value += 5e3;
   if (has(d, "wand_annihilation") && t[105 /* CDEPTH */] < 30) value += 5e3;
   if ((cls === CLASS_WARRIOR || t[35 /* CLEVEL */] <= 20) && (has(d, "wand_magic_missile") || has(d, "wand_annihilation") || has(d, "wand_stinking_cloud")))
     value += 1e4;
-  value += t[257 /* GOOD_W_CHG */] * 50;
-  if (t[256 /* GOOD_S_CHG */]) value += 2500;
-  for (k = 0; k < 3 && k < t[256 /* GOOD_S_CHG */]; k++) value += 500;
-  for (k = 0; k < 6 && k < t[251 /* AROD1 */]; k++) value += 8e3;
-  for (k = 0; k < 6 && k < t[252 /* AROD2 */]; k++) value += 12e3;
+  value += t[262 /* GOOD_W_CHG */] * 50;
+  if (t[261 /* GOOD_S_CHG */]) value += 2500;
+  for (k = 0; k < 3 && k < t[261 /* GOOD_S_CHG */]; k++) value += 500;
+  for (k = 0; k < 6 && k < t[256 /* AROD1 */]; k++) value += 8e3;
+  for (k = 0; k < 6 && k < t[257 /* AROD2 */]; k++) value += 12e3;
   if (!d.needStatgain[0]) value += 5e4;
   if (!d.needStatgain[1]) value += 2e4;
   if (!d.needStatgain[2]) value += 2e4;
@@ -9860,14 +10861,14 @@ function powerInventory(ctx, t, d, R2, equip, cls) {
     if (has(d, "scroll_remove_curse")) value += 9e4;
   }
   if (t[126 /* HASFIXEXP */]) value += 5e4;
-  if (t[237 /* AENCH_ARM */] < 1e3 && t[240 /* NEED_ENCHANT_TO_A */]) value += 540;
-  if (t[234 /* AENCH_TOH */] < 1e3 && t[241 /* NEED_ENCHANT_TO_H */]) value += 540;
-  if (t[235 /* AENCH_TOD */] < 1e3 && t[242 /* NEED_ENCHANT_TO_D */]) value += 500;
-  if (t[236 /* AENCH_SWEP */]) value += 5e3;
-  if (t[238 /* AENCH_SARM */]) value += 5e3;
-  for (k = 1; k < 6 && k < t[262 /* EMPTY */]; k++) value += 40;
-  if (t[262 /* EMPTY */]) value += 4e3;
-  if (t[106 /* MAXDEPTH */] <= 40 && t[106 /* MAXDEPTH */] >= 25 && t[45 /* GOLD */] < 1e5 && (equip[SLOT_WIELD2]?.tval ?? -1) !== TV_DIGGING2 && t[255 /* ADIGGER */] === 1)
+  if (t[242 /* AENCH_ARM */] < 1e3 && t[245 /* NEED_ENCHANT_TO_A */]) value += 540;
+  if (t[239 /* AENCH_TOH */] < 1e3 && t[246 /* NEED_ENCHANT_TO_H */]) value += 540;
+  if (t[240 /* AENCH_TOD */] < 1e3 && t[247 /* NEED_ENCHANT_TO_D */]) value += 500;
+  if (t[241 /* AENCH_SWEP */]) value += 5e3;
+  if (t[243 /* AENCH_SARM */]) value += 5e3;
+  for (k = 1; k < 6 && k < t[267 /* EMPTY */]; k++) value += 40;
+  if (t[267 /* EMPTY */]) value += 4e3;
+  if (t[106 /* MAXDEPTH */] <= 40 && t[106 /* MAXDEPTH */] >= 25 && t[45 /* GOLD */] < 1e5 && (equip[SLOT_WIELD2]?.tval ?? -1) !== TV_DIGGING2 && t[260 /* ADIGGER */] === 1)
     value += 5e3;
   const className = ctx.view.player().cls;
   for (const [index, book] of ctx.view.spellbooks().entries()) {
@@ -9885,9 +10886,9 @@ function powerInventory(ctx, t, d, R2, equip, cls) {
       if (copies >= 2 && t[0 /* STR */] > 5) value += 1e4;
     }
   }
-  if (t[260 /* WEIGHT */] > Math.trunc(t[261 /* CARRY */] / 2)) {
+  if (t[265 /* WEIGHT */] > Math.trunc(t[266 /* CARRY */] / 2)) {
     value -= Math.trunc(
-      (t[260 /* WEIGHT */] - Math.trunc(t[261 /* CARRY */] / 2)) / Math.trunc(t[261 /* CARRY */] / 10)
+      (t[265 /* WEIGHT */] - Math.trunc(t[266 /* CARRY */] / 2)) / Math.trunc(t[266 /* CARRY */] / 10)
     ) * 1e3;
   }
   void H2;
@@ -10537,7 +11538,7 @@ function borgGoodBuy(ctx, item, who, ware, d) {
     const cls = st(ctx, 25 /* CLASS */);
     if (item.tval === TV.SCROLL && item.sval === Sc.remove_curse && st(ctx, 159 /* FIRST_CURSED */))
       return true;
-    const special = item.tval === TV.POTION && (item.sval === P.star_healing || item.sval === P.life || item.sval === P.healing || item.sval === P.inc_str && st(ctx, 10 /* CSTR */) < 18 + 100 || item.sval === P.inc_int && st(ctx, 11 /* CINT */) < 18 + 100 || item.sval === P.inc_wis && st(ctx, 12 /* CWIS */) < 18 + 100 || item.sval === P.inc_dex && st(ctx, 13 /* CDEX */) < 18 + 100 || item.sval === P.inc_con && st(ctx, 14 /* CCON */) < 18 + 100) || item.tval === TV.ROD && (item.sval === Ro.healing || item.sval === Ro.recall && cls !== CLASS_PRIEST && cls !== CLASS_PALADIN || item.sval === Ro.speed && cls !== CLASS_DRUID && cls !== CLASS_RANGER || item.sval === Ro.teleport_other && cls !== CLASS_MAGE && cls === CLASS_ROGUE || item.sval === Ro.illumination && !st(ctx, 228 /* ALITE */)) || canBrowse2(item, d) && (d?.amtBook ? d.amtBook(item) : 0) === 0 && (d?.isDungeonBook ? d.isDungeonBook(item) : false) || item.tval === TV.SCROLL && (item.sval === Sc.teleport_level || item.sval === Sc.teleport);
+    const special = item.tval === TV.POTION && (item.sval === P.star_healing || item.sval === P.life || item.sval === P.healing || item.sval === P.inc_str && st(ctx, 10 /* CSTR */) < 18 + 100 || item.sval === P.inc_int && st(ctx, 11 /* CINT */) < 18 + 100 || item.sval === P.inc_wis && st(ctx, 12 /* CWIS */) < 18 + 100 || item.sval === P.inc_dex && st(ctx, 13 /* CDEX */) < 18 + 100 || item.sval === P.inc_con && st(ctx, 14 /* CCON */) < 18 + 100) || item.tval === TV.ROD && (item.sval === Ro.healing || item.sval === Ro.recall && cls !== CLASS_PRIEST && cls !== CLASS_PALADIN || item.sval === Ro.speed && cls !== CLASS_DRUID && cls !== CLASS_RANGER || item.sval === Ro.teleport_other && cls !== CLASS_MAGE && cls === CLASS_ROGUE || item.sval === Ro.illumination && !st(ctx, 233 /* ALITE */)) || canBrowse2(item, d) && (d?.amtBook ? d.amtBook(item) : 0) === 0 && (d?.isDungeonBook ? d.isDungeonBook(item) : false) || item.tval === TV.SCROLL && (item.sval === Sc.teleport_level || item.sval === Sc.teleport);
     if (special) {
       if ((d?.selfScum ?? true) && st(ctx, 35 /* CLEVEL */) >= 10 && st(ctx, 26 /* LIGHT */) && st(ctx, 39 /* FOOD */) + 0 >= 100 && /* num_food seam folded to 0 by default */
       shopCost(item) <= 85e3) {
@@ -10595,7 +11596,7 @@ function borgThinkShopBuyUseful(ctx, d) {
       if (st(ctx, 45 /* GOLD */) < shopCost(item)) continue;
       if (st(ctx, 39 /* FOOD */) === 0 && item.tval !== TV.FOOD && item.tval !== TV.SCROLL && item.sval !== SVAL.scroll.satisfy_hunger)
         continue;
-      if (item.tval === TV.WAND && (item.sval === SVAL.wand.magic_missile || item.sval === SVAL.wand.stinking_cloud) && st(ctx, 257 /* GOOD_W_CHG */) > 40)
+      if (item.tval === TV.WAND && (item.sval === SVAL.wand.magic_missile || item.sval === SVAL.wand.stinking_cloud) && st(ctx, 262 /* GOOD_W_CHG */) > 40)
         continue;
       if (item.tval === TV.WAND && (item.sval === SVAL.wand.magic_missile || item.sval === SVAL.wand.stinking_cloud) && st(ctx, 36 /* MAXCLEVEL */) > 30)
         continue;
@@ -10650,7 +11651,7 @@ function borgThinkHomeBuyUseful(ctx, d) {
   return false;
 }
 function borgThinkShopGrabInteresting(ctx, d) {
-  if (st(ctx, 263 /* SAURON_DEAD */)) return false;
+  if (st(ctx, 268 /* SAURON_DEAD */)) return false;
   if (st(ctx, 35 /* CLEVEL */) < 15) return false;
   const hole = borgFirstEmptyInventorySlot(ctx, d);
   if (hole === -1) return false;
@@ -10861,7 +11862,8 @@ function borgShopEquipment(ctx, shopNum, inStore, d, wearDeps) {
   return ctx.act.shopExit();
 }
 function borgThinkStore(ctx, shopNum, d, wearDeps) {
-  if (ctx.world.clock >= 2e4 && ctx.world.clock <= 20010) {
+  const age = ctx.world.clock - (d?.began ?? 0);
+  if (age >= 2e4 && age <= 20010) {
     return ctx.act.shopExit();
   }
   d?.mem?.visited.add(shopNum);
@@ -10899,9 +11901,9 @@ function borgDecurseAny(ctx, d, playerHas2) {
 
 // src/item/item-enchant.ts
 function borgEnchantToA(ctx, d, playerHas2) {
-  if (!trait3(ctx, 240 /* NEED_ENCHANT_TO_A */)) return null;
-  if (!trait3(ctx, 237 /* AENCH_ARM */) && !trait3(ctx, 238 /* AENCH_SARM */)) return null;
-  const canSpell = borgSpellOkayFail(ctx, 76 /* ENCHANT_ARMOUR */, 65, playerHas2) || trait3(ctx, 238 /* AENCH_SARM */) >= 1;
+  if (!trait3(ctx, 245 /* NEED_ENCHANT_TO_A */)) return null;
+  if (!trait3(ctx, 242 /* AENCH_ARM */) && !trait3(ctx, 243 /* AENCH_SARM */)) return null;
+  const canSpell = borgSpellOkayFail(ctx, 76 /* ENCHANT_ARMOUR */, 65, playerHas2) || trait3(ctx, 243 /* AENCH_SARM */) >= 1;
   const limit = canSpell ? borgCfg().enchantLimit : 8;
   let best = null;
   let bestA = 99;
@@ -10923,8 +11925,8 @@ function borgEnchantToA(ctx, d, playerHas2) {
   );
 }
 function borgEnchantToH(ctx, d, playerHas2) {
-  if (!trait3(ctx, 241 /* NEED_ENCHANT_TO_H */)) return null;
-  if (!trait3(ctx, 234 /* AENCH_TOH */) && !trait3(ctx, 236 /* AENCH_SWEP */)) return null;
+  if (!trait3(ctx, 246 /* NEED_ENCHANT_TO_H */)) return null;
+  if (!trait3(ctx, 239 /* AENCH_TOH */) && !trait3(ctx, 241 /* AENCH_SWEP */)) return null;
   const item = pickLeastEnchantedWeapon(ctx, d, playerHas2, (it) => it.toH);
   if (!item) return null;
   return withItemTarget(
@@ -10934,8 +11936,8 @@ function borgEnchantToH(ctx, d, playerHas2) {
   );
 }
 function borgEnchantToD(ctx, d, playerHas2) {
-  if (!trait3(ctx, 242 /* NEED_ENCHANT_TO_D */)) return null;
-  if (!trait3(ctx, 235 /* AENCH_TOD */) && !trait3(ctx, 236 /* AENCH_SWEP */)) return null;
+  if (!trait3(ctx, 247 /* NEED_ENCHANT_TO_D */)) return null;
+  if (!trait3(ctx, 240 /* AENCH_TOD */) && !trait3(ctx, 241 /* AENCH_SWEP */)) return null;
   const item = pickLeastEnchantedWeapon(ctx, d, playerHas2, (it) => it.toD);
   if (!item) return null;
   return withItemTarget(
@@ -10945,7 +11947,7 @@ function borgEnchantToD(ctx, d, playerHas2) {
   );
 }
 function pickLeastEnchantedWeapon(ctx, d, playerHas2, bonus) {
-  const canSpell = borgSpellOkayFail(ctx, 75 /* ENCHANT_WEAPON */, 65, playerHas2) || trait3(ctx, 236 /* AENCH_SWEP */) >= 1;
+  const canSpell = borgSpellOkayFail(ctx, 75 /* ENCHANT_WEAPON */, 65, playerHas2) || trait3(ctx, 241 /* AENCH_SWEP */) >= 1;
   const limit = canSpell ? borgCfg().enchantLimit : 8;
   let best = null;
   let bestA = 99;
@@ -10965,8 +11967,8 @@ function pickLeastEnchantedWeapon(ctx, d, playerHas2, bonus) {
   return best;
 }
 function borgBrandWeapon(ctx, d, playerHas2) {
-  if (!trait3(ctx, 243 /* NEED_BRAND_WEAPON */)) return null;
-  if (!trait3(ctx, 239 /* ABRAND */)) return null;
+  if (!trait3(ctx, 248 /* NEED_BRAND_WEAPON */)) return null;
+  if (!trait3(ctx, 244 /* ABRAND */)) return null;
   const ammoTval = trait3(ctx, 152 /* AMMO_TVAL */);
   let best = null;
   for (const item of ctx.view.quiver?.() ?? []) {
@@ -11007,6 +12009,8 @@ function isMeleeWeapon(item) {
 }
 function borgEnchanting(ctx, d, playerHas2) {
   if (trait3(ctx, 112 /* ISBLIND */) || trait3(ctx, 114 /* ISCONFUSED */)) return null;
+  const maxAge = trait3(ctx, 105 /* CDEPTH */) ? 5500 : 3501;
+  if (clockOf(ctx, d) - (d?.began ?? 0) > maxAge) return null;
   const decurse = borgDecurseAny(ctx, d, playerHas2);
   if (decurse) return decurse;
   if (trait3(ctx, 105 /* CDEPTH */)) return null;
@@ -11110,10 +12114,9 @@ function borgCheckLightOnly(ctx, d, playerHas2) {
     return borgCheckDarkOnly(ctx, d, playerHas2);
   }
   if (self.whenCallLight !== 0 && borgT - self.whenCallLight < 7) return null;
-  const lightRadius = trait3(ctx, 26 /* LIGHT */);
-  if (lightRadius === 1) {
+  if (trait3(ctx, 26 /* LIGHT */) <= 2) {
     if (cornerScan(ctx) > 2) return null;
-  } else if (lightRadius > 1) {
+  } else {
     if (litFloorScan(ctx, 2) < 11) return null;
   }
   const cmd = borgActivateItem(ctx, "act_illumination", d) || borgActivateItem(ctx, "act_light", d) || borgZapRod(ctx, SVAL.rod.illumination, d) || borgUseStaff(ctx, SVAL.staff.light, d) || borgReadScroll(ctx, SVAL.scroll.light, d) || borgSpellFail(ctx, 1 /* LIGHT_ROOM */, 40, playerHas2) || borgSpellFail(ctx, 57 /* CALL_LIGHT */, 40, playerHas2);
@@ -11254,9 +12257,10 @@ function lightBeamDirection(ctx, d, playerHas2) {
     if (dy < 0 && yy <= 0 || dy > 0 && yy >= AUTO_MAX_Y || dx < 0 && xx <= 0 || dx > 0 && xx >= AUTO_MAX_X) continue;
     blocked = false;
     const ag = ctx.world.map.at(xx, yy);
-    const bold = borgCaveFloorBold(ctx.world, yy, xx);
     for (let i = candidate === 4 ? 1 : 0; i <= radius; i++) {
-      if (borgCaveFloorBold(ctx.world, y + dy * i, x + dx * i) && !bold && ag.feat < FEAT.SECRET && ag.feat !== FEAT.CLOSED && !blocked) {
+      const iy = y + dy * i;
+      const ix = x + dx * i;
+      if (ag.feat === FEAT.NONE && (borgCaveFloorBold(ctx.world, iy, ix) || ctx.world.map.at(ix, iy).feat === FEAT.NONE)) {
         dir = candidate;
       } else {
         dir = 5;
@@ -11265,7 +12269,7 @@ function lightBeamDirection(ctx, d, playerHas2) {
       }
     }
   }
-  if (!spellOkay || blocked || dir === 2 && [18, 19, 29, 30, 40, 41, 51, 52].includes(y) || dir === 8 && [13, 14, 24, 25, 35, 36, 46, 47].includes(y)) return 5;
+  if (!spellOkay || blocked || (dir === 2 || dir === 8) && y > PANEL_HGT - 2) return 5;
   return dir;
 }
 
@@ -11379,7 +12383,7 @@ function borgRecover(ctx, d, playerHas2) {
       const lightCmd = borgCheckLightOnly(ctx, d, playerHas2);
       if (lightCmd) return lightCmd;
       ctx.world.self.timeThisPanel = 0;
-      ctx.world.self.temp.needSeeInvis = clockOf(ctx, d) - 50;
+      ctx.world.self.temp.needSeeInvis = clockOf(ctx, d);
       return ctx.act.rest(REST_COMPLETE);
     }
   }
@@ -11395,7 +12399,7 @@ function borgRecover(ctx, d, playerHas2) {
 function valueKnown(item, d) {
   return !!d?.itemValue || item.value !== void 0;
 }
-function valueOf(item, d) {
+function valueOf2(item, d) {
   if (d?.itemValue) return d.itemValue(item);
   return item.value ?? 0;
 }
@@ -11416,7 +12420,7 @@ function borgCrushJunk(ctx, d) {
     if (isBook2(item.tval)) continue;
     if (item.tval === TV.SCROLL && !item.aware) continue;
     if (!valueKnown(item, d)) continue;
-    let value = valueOf(item, d);
+    let value = valueOf2(item, d);
     if ((item.tval === TV.STAFF || item.tval === TV.WAND) && isAware(item, d) && item.number > item.pval) {
       value = 0;
     }
@@ -11480,7 +12484,7 @@ function isProtectedConsumable(ctx, item, cls) {
     if (item.sval === W2.teleport_away && cls === CLASS_WARRIOR) return true;
   }
   if (item.tval === TV.SCROLL) {
-    if (item.sval === Sc.teleport_level && trait3(ctx, 247 /* ATELEPORTLVL */) < 1e3)
+    if (item.sval === Sc.teleport_level && trait3(ctx, 252 /* ATELEPORTLVL */) < 1e3)
       return true;
     if (item.sval === Sc.protection_from_evil) return true;
   }
@@ -11608,12 +12612,12 @@ function protectedForHole(ctx, item) {
   }
   if (item.tval === TV.SCROLL) {
     const s = SVAL.scroll;
-    return [s.protection_from_evil, s.rune_of_protection].includes(item.sval) || item.sval === s.teleport_level && trait3(ctx, 247 /* ATELEPORTLVL */) < 1e3;
+    return [s.protection_from_evil, s.rune_of_protection].includes(item.sval) || item.sval === s.teleport_level && trait3(ctx, 252 /* ATELEPORTLVL */) < 1e3;
   }
   if (item.tval === TV.ROD) {
     return (item.sval === SVAL.rod.healing || item.sval === SVAL.rod.mapping && trait3(ctx, 25 /* CLASS */) === CLASS_WARRIOR) && item.number <= 5 || item.sval === SVAL.rod.light && trait3(ctx, 26 /* LIGHT */) <= 0;
   }
-  return item.tval === TV.WAND && item.sval === SVAL.wand.teleport_away && trait3(ctx, 25 /* CLASS */) === CLASS_WARRIOR && trait3(ctx, 221 /* ATPORTOTHER */) <= 8;
+  return item.tval === TV.WAND && item.sval === SVAL.wand.teleport_away && trait3(ctx, 25 /* CLASS */) === CLASS_WARRIOR && trait3(ctx, 226 /* ATPORTOTHER */) <= 8;
 }
 function holeValue(ctx, item, boost, d) {
   let value = (d?.itemValue ? itemValue(item, d) : perItemValue(item)) + boost;
@@ -11627,7 +12631,7 @@ function holeValue(ctx, item, boost, d) {
       value = item.number * 3e5;
     } else if (item.tval === TV.STAFF) {
       const s = SVAL.staff;
-      value = item.number * (item.sval !== s.dispel_evil || (item.sval !== s.power || item.sval !== s.holiness) && trait3(ctx, 256 /* GOOD_S_CHG */) < 2 || item.sval !== s.destruction && trait3(ctx, 220 /* ASTFDEST */) < 2 ? 3e5 : Math.trunc(value / 2));
+      value = item.number * (item.sval !== s.dispel_evil || (item.sval !== s.power || item.sval !== s.holiness) && trait3(ctx, 261 /* GOOD_S_CHG */) < 2 || item.sval !== s.destruction && trait3(ctx, 225 /* ASTFDEST */) < 2 ? 3e5 : Math.trunc(value / 2));
     } else if (item.tval === TV.SCROLL) value = item.number * 3e4;
     else if (item.tval === TV.POTION) value = item.number * 3e5;
     else value = item.number * Math.trunc(value / 3);
@@ -11873,9 +12877,9 @@ function borgThrustDamageOne(ctx, i) {
   if (!kill.rIdx) return 0;
   let dam = idiv(trait3(ctx, 139 /* WDD */) * (trait3(ctx, 140 /* WDS */) + 1), 2);
   let mult = 1;
-  if (trait3(ctx, 193 /* WS_ANIMAL */) && rf(facts, "ANIMAL") || trait3(ctx, 194 /* WS_EVIL */) && rf(facts, "EVIL"))
+  if (trait3(ctx, 193 /* WS_ANIMAL */) && rf(facts, "ANIMAL") || trait3(ctx, 194 /* WS_EVIL */) && rf(facts, "EVIL") || trait3(ctx, 205 /* WB_ACID2 */) && !rf(facts, "IM_ACID") || trait3(ctx, 207 /* WB_FIRE2 */) && !rf(facts, "IM_FIRE") || trait3(ctx, 208 /* WB_COLD2 */) && !rf(facts, "IM_COLD") || trait3(ctx, 209 /* WB_POIS2 */) && !rf(facts, "IM_POIS") || trait3(ctx, 206 /* WB_ELEC2 */) && !rf(facts, "IM_ELEC"))
     mult = 2;
-  if (trait3(ctx, 195 /* WS_UNDEAD */) && rf(facts, "UNDEAD") || trait3(ctx, 196 /* WS_DEMON */) && rf(facts, "DEMON") || trait3(ctx, 197 /* WS_ORC */) && rf(facts, "ORC") || trait3(ctx, 198 /* WS_TROLL */) && rf(facts, "TROLL") || trait3(ctx, 199 /* WS_GIANT */) && rf(facts, "GIANT") || trait3(ctx, 200 /* WS_DRAGON */) && rf(facts, "DRAGON") || trait3(ctx, 205 /* WB_ACID */) && !rf(facts, "IM_ACID") || trait3(ctx, 207 /* WB_FIRE */) && !rf(facts, "IM_FIRE") || trait3(ctx, 208 /* WB_COLD */) && !rf(facts, "IM_COLD") || trait3(ctx, 209 /* WB_POIS */) && !rf(facts, "IM_POIS") || trait3(ctx, 206 /* WB_ELEC */) && !rf(facts, "IM_ELEC"))
+  if (trait3(ctx, 195 /* WS_UNDEAD */) && rf(facts, "UNDEAD") || trait3(ctx, 196 /* WS_DEMON */) && rf(facts, "DEMON") || trait3(ctx, 197 /* WS_ORC */) && rf(facts, "ORC") || trait3(ctx, 198 /* WS_TROLL */) && rf(facts, "TROLL") || trait3(ctx, 199 /* WS_GIANT */) && rf(facts, "GIANT") || trait3(ctx, 200 /* WS_DRAGON */) && rf(facts, "DRAGON") || trait3(ctx, 210 /* WB_ACID */) && !rf(facts, "IM_ACID") || trait3(ctx, 212 /* WB_FIRE */) && !rf(facts, "IM_FIRE") || trait3(ctx, 213 /* WB_COLD */) && !rf(facts, "IM_COLD") || trait3(ctx, 214 /* WB_POIS */) && !rf(facts, "IM_POIS") || trait3(ctx, 211 /* WB_ELEC */) && !rf(facts, "IM_ELEC"))
     mult = 3;
   if (trait3(ctx, 201 /* WK_UNDEAD */) && rf(facts, "UNDEAD") || trait3(ctx, 202 /* WK_DEMON */) && rf(facts, "DEMON") || trait3(ctx, 203 /* WK_DRAGON */) && rf(facts, "DRAGON"))
     mult = 5;
@@ -12640,7 +13644,7 @@ function auxObject(ctx, fs) {
     if ((item.value ?? 0) > 100 && d < 5) continue;
     if (d <= 0) continue;
     if (item.tval === TV.POTION) continue;
-    if (item.tval === TV.FLASK && trait3(ctx, 213 /* AFUEL */) <= 1 && !fs.fightingUnique) continue;
+    if (item.tval === TV.FLASK && trait3(ctx, 218 /* AFUEL */) <= 1 && !fs.fightingUnique) continue;
     if (item.tval === TV.WAND || item.tval === TV.ROD) continue;
     if (bK && d <= bD) continue;
     bK = item;
@@ -13692,7 +14696,7 @@ function borgRecall(ctx) {
       const diffMax = maxDepth - w.depthHuntedUnique;
       const diffCur = depth - w.depthHuntedUnique;
       if (diffMax > 5 && diffCur <= 5 && diffCur > -5) {
-        if (depth >= 80 && depth < 100 && trait3(ctx, 263 /* SAURON_DEAD */)) w.resetRecallDepth = true;
+        if (depth >= 80 && depth < 100 && trait3(ctx, 268 /* SAURON_DEAD */)) w.resetRecallDepth = true;
         else if (w.self.goal.fleeingMunchkin) w.resetRecallDepth = true;
         else if (depth >= 100 && !trait3(ctx, 107 /* KING */)) w.resetRecallDepth = false;
         else if (maxDepth === 99 && w.liveUniques < 5) w.resetRecallDepth = false;
@@ -13781,7 +14785,7 @@ function borgFreedom(ctx, y, x) {
 function borgCautionPhase(ctx, emergency, turns) {
   const dis = 10;
   const min = idiv(dis, 2);
-  if (!trait3(ctx, 210 /* APHASE */)) return false;
+  if (!trait3(ctx, 215 /* APHASE */)) return false;
   let n = 0;
   for (let k = 0; k < 100; k++) {
     let y = 0;
@@ -13821,7 +14825,7 @@ function borgCautionPhase(ctx, emergency, turns) {
 function borgCautionTeleport(ctx, emergency, turns) {
   const dis = 100;
   const min = idiv(dis, 2);
-  if (!trait3(ctx, 211 /* ATELEPORT */) || !trait3(ctx, 212 /* AESCAPE */)) return false;
+  if (!trait3(ctx, 216 /* ATELEPORT */) && !trait3(ctx, 217 /* AESCAPE */)) return false;
   let n = 0;
   for (let k = 0; k < 100; k++) {
     let y = 0;
@@ -13915,7 +14919,7 @@ function primarilyCaster(ctx) {
 }
 function borgShootScootSafe(ctx, emergency, turns) {
   if (trait3(ctx, 35 /* CLEVEL */) >= 8 && trait3(ctx, 105 /* CDEPTH */) === 0) return false;
-  if (!trait3(ctx, 210 /* APHASE */)) return false;
+  if (!trait3(ctx, 215 /* APHASE */)) return false;
   if (!trait3(ctx, 26 /* LIGHT */)) return false;
   if (ctx.world.map.at(ctx.world.self.c.x, ctx.world.self.c.y).vault) return false;
   if (primarilyCaster(ctx)) {
@@ -14353,7 +15357,7 @@ function auxBless(ctx, fs, p1) {
 }
 function auxSpeed(ctx, fs, p1) {
   let fa = 25;
-  if (ctx.world.self.temp.fast) return 0;
+  if (ctx.world.self.temp.fast || ctx.world.self.temp.sprint) return 0;
   if (screwed(ctx)) return 0;
   fa = scaleFail(ctx, p1, 25);
   const speedSpell = borgSpellOkayFail(ctx, 48 /* HASTE_SELF */, fa);
@@ -14362,7 +15366,15 @@ function auxSpeed(ctx, fs, p1) {
   const haste = borgEquipsItem(ctx, "act_haste", true) || borgEquipsItem(ctx, "act_haste1", true) || borgEquipsItem(ctx, "act_haste2", true);
   if (!borgSlot(ctx, TV.POTION, SVAL.potion.speed) && !speedStaff && !speedRod && !speedSpell && !haste) return 0;
   const goodSpeed = speedRod || speedSpell || speedStaff || haste;
-  let p2 = withTemp(ctx, ["fast"], [true], () => borgDanger(ctx, ctx.world.self.c.y, ctx.world.self.c.x, 1, true, false));
+  const danger2 = getDangerGlobals(ctx.world);
+  const savedFast = danger2.fakeFast;
+  let p2;
+  danger2.fakeFast = true;
+  try {
+    p2 = borgDanger(ctx, ctx.world.self.c.y, ctx.world.self.c.x, 1, true, false);
+  } finally {
+    danger2.fakeFast = savedFast;
+  }
   if (ctx.world.facts.scaryGuyOnLevel) p2 = idiv(p2 * 3, 10);
   if (goodSpeed && fs.fightingUnique) p2 = idiv(p2 * 7, 10);
   if (fs.fightingSummoner && fs.fightingUnique) p2 = idiv(p2 * 7, 10);
@@ -14675,9 +15687,9 @@ function auxDestruction(ctx, fs, p1) {
   if (p1 > av(ctx)) realDanger = true;
   if (p1 > idiv(av(ctx) * 8, 10) && trait3(ctx, 105 /* CDEPTH */) >= 90 && trait3(ctx, 27 /* CURHP */) <= 300) realDanger = true;
   if (!realDanger) return 0;
-  if ((trait3(ctx, 211 /* ATELEPORT */) || trait3(ctx, 247 /* ATELEPORTLVL */)) && !screwed(ctx) && fs.fightingUnique <= 4 && trait3(ctx, 27 /* CURHP */) >= 275 && borgCautionTeleport(ctx, 75, 2))
+  if ((trait3(ctx, 216 /* ATELEPORT */) || trait3(ctx, 252 /* ATELEPORTLVL */)) && !screwed(ctx) && fs.fightingUnique <= 4 && trait3(ctx, 27 /* CURHP */) >= 275 && borgCautionTeleport(ctx, 75, 2))
     return 0;
-  if (trait3(ctx, 212 /* AESCAPE */) >= 2 && trait3(ctx, 27 /* CURHP */) >= 275 && borgCautionTeleport(ctx, 75, 2)) return 0;
+  if (trait3(ctx, 217 /* AESCAPE */) >= 2 && trait3(ctx, 27 /* CURHP */) >= 275 && borgCautionTeleport(ctx, 75, 2)) return 0;
   let spell = borgSpellOkayFail(ctx, 81 /* WORD_OF_DESTRUCTION */, 55) || borgEquipsStaffFail(ctx, SVAL.staff.destruction) || borgEquipsItem(ctx, "act_destruction2", true);
   if ((p1 > av(ctx) * 4 || p1 > av(ctx) && trait3(ctx, 27 /* CURHP */) <= 150) && borgEquipsStaffFail(ctx, SVAL.staff.destruction)) spell = true;
   if (!spell) return 0;
@@ -14693,8 +15705,8 @@ function auxTeleportLevel(ctx, fs, p1) {
   }
   if (screwed(ctx)) return 0;
   if (p1 < av(ctx) * 2) return 0;
-  if ((trait3(ctx, 211 /* ATELEPORT */) || trait3(ctx, 247 /* ATELEPORTLVL */)) && !screwed(ctx) && borgCautionTeleport(ctx, 65, 2)) return 0;
-  if (trait3(ctx, 212 /* AESCAPE */) >= 2 && borgCautionTeleport(ctx, 65, 2)) return 0;
+  if ((trait3(ctx, 216 /* ATELEPORT */) || trait3(ctx, 252 /* ATELEPORTLVL */)) && !screwed(ctx) && borgCautionTeleport(ctx, 65, 2)) return 0;
+  if (trait3(ctx, 217 /* AESCAPE */) >= 2 && borgCautionTeleport(ctx, 65, 2)) return 0;
   if (!borgSpellOkayFail(ctx, 21 /* TELEPORT_LEVEL */, 55)) return 0;
   if (ctx.world.facts.morgothOnLevel || fs.fightingUnique >= 1 && getDangerGlobals(ctx.world).asPosition) return 0;
   return p1;
@@ -14742,13 +15754,13 @@ function auxBanishment(ctx, fs, p1) {
 function auxInviso(ctx, fs, p1) {
   const fa = 25;
   if (trait3(ctx, 121 /* ISFORGET */) || trait3(ctx, 112 /* ISBLIND */) || trait3(ctx, 114 /* ISCONFUSED */) || ctx.world.self.temp.seeInv) return 0;
-  if (ctx.world.clock > ctx.world.self.temp.needSeeInvis + 5) return 0;
+  if (ctx.world.clock - ctx.world.self.temp.needSeeInvis > 45) return 0;
   if (p1 > av(ctx) * 2) return 0;
-  if (!borgSlot(ctx, TV.POTION, SVAL.potion.detect_invis) && !borgSlot(ctx, TV.SCROLL, SVAL.scroll.detect_invis) && !borgEquipsStaffFail(ctx, SVAL.staff.detect_invis) && !borgEquipsStaffFail(ctx, SVAL.staff.detect_evil) && !borgSpellOkayFail(ctx, 61 /* SENSE_INVISIBLE */, fa) && !borgSpellOkayFail(ctx, 22 /* DETECTION */, fa) && !borgEquipsItem(ctx, "act_detect_invis", true) && !borgEquipsItem(ctx, "act_detect_evil", true))
+  if (!borgSlot(ctx, TV.POTION, SVAL.potion.detect_invis) && !borgSlot(ctx, TV.SCROLL, SVAL.scroll.detect_invis) && !borgEquipsStaffFail(ctx, SVAL.staff.detect_invis) && !borgEquipsStaffFail(ctx, SVAL.staff.detect_evil) && !borgSpellOkayFail(ctx, 61 /* SENSE_INVISIBLE */, fa) && !borgSpellOkayFail(ctx, 22 /* DETECTION */, fa) && !borgSpellOkayFail(ctx, 11 /* REVEAL_MONSTERS */, fa) && !borgEquipsItem(ctx, "act_detect_invis", true) && !borgEquipsItem(ctx, "act_detect_evil", true))
     return 0;
   if (!lit(ctx)) return 0;
   if (fs.simulate) return 10;
-  fs.pending = borgSpellFail(ctx, 11 /* REVEAL_MONSTERS */, fa) || borgReadScroll(ctx, SVAL.scroll.detect_invis) || borgUseStaff(ctx, SVAL.staff.detect_invis) || borgUseStaff(ctx, SVAL.staff.detect_evil) || borgActivateItem(ctx, "act_detect_invis") || borgActivateItem(ctx, "act_detect_evil");
+  fs.pending = borgSpellFail(ctx, 11 /* REVEAL_MONSTERS */, fa) || borgSpellFail(ctx, 22 /* DETECTION */, fa) || borgReadScroll(ctx, SVAL.scroll.detect_invis) || borgUseStaff(ctx, SVAL.staff.detect_invis) || borgUseStaff(ctx, SVAL.staff.detect_evil) || borgActivateItem(ctx, "act_detect_invis") || borgActivateItem(ctx, "act_detect_evil");
   if (fs.pending) {
     ctx.world.self.temp.seeInv = 3e3;
     return 10;
@@ -14769,7 +15781,7 @@ function auxInviso(ctx, fs, p1) {
 }
 function auxLbeam(ctx, fs, p1) {
   if (screwed(ctx)) return 0;
-  if (ctx.world.clock > ctx.world.self.temp.needSeeInvis + 2) return 0;
+  if (ctx.world.clock - ctx.world.self.temp.needSeeInvis < 48) return 0;
   const y = ctx.world.self.c.y;
   const x = ctx.world.self.c.x;
   const f = (yy, xx) => borgCaveFloorBold2(ctx.world, yy, xx);
@@ -14795,7 +15807,7 @@ function defenseItems(ctx) {
 function auxMassGenocide(ctx, fs, p1) {
   const d = defenseItems(ctx);
   if (screwed(ctx)) return 0;
-  if (!borgSpellOkayFail(ctx, 28 /* MASS_BANISHMENT */, 40) && !borgEquipsItem(ctx, "act_banishment", true, d) && !trait3(ctx, 249 /* AMASSBAN */)) return 0;
+  if (!borgSpellOkayFail(ctx, 28 /* MASS_BANISHMENT */, 40) && !borgEquipsItem(ctx, "act_banishment", true, d) && !trait3(ctx, 254 /* AMASSBAN */)) return 0;
   if (fs.simulate && p1 < idiv(av(ctx) * 12, 10)) return 0;
   const { x, y } = ctx.world.self.c;
   const g = getDangerGlobals(ctx.world);
@@ -14914,7 +15926,7 @@ function auxGenocideNasties(ctx, fs, p1) {
 }
 function auxTeleAwayMorgoth(ctx, fs) {
   if (trait3(ctx, 105 /* CDEPTH */) !== 100 || !ctx.world.facts.morgothOnLevel || screwed(ctx)) return 0;
-  if (!borgSpellOkayFail(ctx, 15 /* TELEPORT_OTHER */, 40) || trait3(ctx, 230 /* AGLYPH */) < 10 || borgSurrounded(ctx)) return 0;
+  if (!borgSpellOkayFail(ctx, 15 /* TELEPORT_OTHER */, 40) || trait3(ctx, 235 /* AGLYPH */) < 10 || borgSurrounded(ctx)) return 0;
   const g = getDangerGlobals(ctx.world);
   const { x, y } = ctx.world.self.c;
   const max = ctx.view.constants().maxRange ?? 20;
@@ -15194,7 +16206,7 @@ function auxResistP(ctx, fs) {
 }
 function auxSpeed2(ctx, fs) {
   const fa = failAllowed(ctx, fs, 7);
-  if (ctx.world.self.temp.fast) return 0;
+  if (ctx.world.self.temp.fast || ctx.world.self.temp.sprint) return 0;
   if (!borgSpellOkayFail(ctx, 48 /* HASTE_SELF */, fa)) return 0;
   const cost = borgGetSpellPower(ctx, 48 /* HASTE_SELF */);
   if (tooExpensive(ctx, cost)) return 0;
@@ -15284,7 +16296,7 @@ function auxSmiteEvil2(ctx, fs) {
 }
 function auxVenom(ctx, fs) {
   const fa = failAllowed(ctx, fs, 5);
-  if (ctx.world.self.temp.venom || trait3(ctx, 209 /* WB_POIS */)) return 0;
+  if (ctx.world.self.temp.venom || trait3(ctx, 209 /* WB_POIS2 */) || trait3(ctx, 214 /* WB_POIS */)) return 0;
   if (trait3(ctx, 112 /* ISBLIND */) || trait3(ctx, 114 /* ISCONFUSED */)) return 0;
   if (!borgSpellOkayFail(ctx, 127 /* VENOM */, fa)) return 0;
   const cost = borgGetSpellPower(ctx, 77 /* SMITE_EVIL */);
@@ -15630,7 +16642,7 @@ function borgHeal(ctx, danger2) {
     if (c) return c;
   }
   if (trait3(ctx, 30 /* CURSP */) < idiv(trait3(ctx, 31 /* MAXSP */), 10) || trait3(ctx, 30 /* CURSP */) < 70 && trait3(ctx, 31 /* MAXSP */) > 200) {
-    if (fs.fightingUnique >= 10 || fs.fightingUnique && danger2 < av2(ctx) * 2 || trait3(ctx, 211 /* ATELEPORT */) + trait3(ctx, 212 /* AESCAPE */) === 0 && danger2 > av2(ctx)) {
+    if (fs.fightingUnique >= 10 || fs.fightingUnique && danger2 < av2(ctx) * 2 || trait3(ctx, 216 /* ATELEPORT */) + trait3(ctx, 217 /* AESCAPE */) === 0 && danger2 > av2(ctx)) {
       const c = firstCmd2(
         borgUseStaffFail(ctx, SVAL.staff.the_magi),
         borgQuaffPotion(ctx, SVAL.potion.restore_mana),
@@ -15648,10 +16660,10 @@ function borgHeal(ctx, danger2) {
   }
   if (fs.fightingUnique >= 10) return null;
   let chance = ctx.rng.randint0(100);
-  if (fs.fightingUnique) chance -= 10;
-  if (danger2 >= curhp && danger2 < maxhp) chance -= 75;
+  if (fs.fightingUnique) chance += 10;
+  if (danger2 >= curhp && danger2 < maxhp) chance += 75;
   else if (cls !== CLASS_PRIEST && cls !== CLASS_PALADIN) chance -= 25;
-  if (fs.playsRisky) chance += 5;
+  if (fs.playsRisky) chance -= 5;
   if ((pctDown <= 15 && chance < 98 || pctDown >= 16 && pctDown <= 25 && chance < 95 || pctDown >= 26 && pctDown <= 50 && chance < 80 || pctDown >= 51 && pctDown <= 65 && chance < 50 || pctDown >= 66 && pctDown <= 74 && chance < 25 || pctDown >= 75 && chance < 1) && !trait3(ctx, 118 /* ISHEAVYSTUN */) && !trait3(ctx, 117 /* ISSTUN */) && !trait3(ctx, 115 /* ISPOISONED */) && !trait3(ctx, 116 /* ISCUT */))
     return null;
   if (pctDown >= 30 && (pctDown <= 40 || trait3(ctx, 35 /* CLEVEL */) < 10) && danger2 < curhp + clwHeal && clwHeal > idiv(danger2, 3)) {
@@ -15676,7 +16688,7 @@ function borgHeal(ctx, danger2) {
   }
   if (pctDown >= 55 && danger2 < curhp + healHeal) {
     const c = firstCmd2(
-      !trait3(ctx, 211 /* ATELEPORT */) && !trait3(ctx, 212 /* AESCAPE */) || rodGood ? borgZapRod(ctx, SVAL.rod.healing) : null,
+      !trait3(ctx, 216 /* ATELEPORT */) && !trait3(ctx, 217 /* AESCAPE */) || rodGood ? borgZapRod(ctx, SVAL.rod.healing) : null,
       borgActivateItem(ctx, "act_cure_full"),
       borgActivateItem(ctx, "act_cure_full2"),
       borgActivateItem(ctx, "act_cure_nonorlybig"),
@@ -15694,7 +16706,7 @@ function borgHeal(ctx, danger2) {
       borgUseStaffFail(ctx, SVAL.staff.healing),
       fs.fightingEvilUnique ? borgSpellFail(ctx, 82 /* HOLY_WORD */, allowFail) : null,
       borgSpellFail(ctx, 72 /* HEALING */, allowFail),
-      !trait3(ctx, 211 /* ATELEPORT */) && !trait3(ctx, 212 /* AESCAPE */) || rodGood ? borgZapRod(ctx, SVAL.rod.healing) : null,
+      !trait3(ctx, 216 /* ATELEPORT */) && !trait3(ctx, 217 /* AESCAPE */) || rodGood ? borgZapRod(ctx, SVAL.rod.healing) : null,
       borgZapRod(ctx, SVAL.rod.healing),
       borgQuaffPotion(ctx, SVAL.potion.healing)
     );
@@ -15705,7 +16717,7 @@ function borgHeal(ctx, danger2) {
       fs.fightingEvilUnique ? borgSpellFail(ctx, 82 /* HOLY_WORD */, allowFail) : null,
       borgSpellFail(ctx, 72 /* HEALING */, allowFail),
       borgUseStaffFail(ctx, SVAL.staff.healing),
-      !trait3(ctx, 211 /* ATELEPORT */) && !trait3(ctx, 212 /* AESCAPE */) || rodGood ? borgZapRod(ctx, SVAL.rod.healing) : null,
+      !trait3(ctx, 216 /* ATELEPORT */) && !trait3(ctx, 217 /* AESCAPE */) || rodGood ? borgZapRod(ctx, SVAL.rod.healing) : null,
       borgQuaffPotion(ctx, SVAL.potion.healing),
       borgActivateItem(ctx, "act_cure_full"),
       borgActivateItem(ctx, "act_heal1"),
@@ -15714,7 +16726,7 @@ function borgHeal(ctx, danger2) {
     );
     if (c) return c;
   }
-  if (pctDown > 75 && danger2 > curhp && trait3(ctx, 211 /* ATELEPORT */) + trait3(ctx, 212 /* AESCAPE */) <= 0) {
+  if (pctDown > 75 && danger2 > curhp && trait3(ctx, 216 /* ATELEPORT */) + trait3(ctx, 217 /* AESCAPE */) <= 0) {
     const c = firstCmd2(borgQuaffPotion(ctx, SVAL.potion.healing), borgQuaffPotion(ctx, SVAL.potion.star_healing), borgQuaffPotion(ctx, SVAL.potion.life));
     if (c) return c;
   }
@@ -15783,9 +16795,13 @@ function borgCaution(ctx, flow) {
     const swap = borgBackupSwap(ctx, posDanger, session.ctx === ctx ? buildItemDeps(session) : void 0);
     if (swap) return swap;
   }
-  if (ctx.world.self.goal.recalling && borgCheckRest(ctx, flow, ctx.world.self.c.y, ctx.world.self.c.x) && trait3(ctx, 105 /* CDEPTH */) && !trait3(ctx, 109 /* ISHUNGRY */)) {
+  if (ctx.world.self.goal.recalling && borgCheckRest(ctx, flow, ctx.world.self.c.y, ctx.world.self.c.x) && trait3(ctx, 105 /* CDEPTH */) && !trait3(ctx, 109 /* ISHUNGRY */) && !trait3(ctx, 115 /* ISPOISONED */) && !trait3(ctx, 116 /* ISCUT */)) {
     ctx.world.self.inShop = false;
     return ctx.act.rest(500);
+  }
+  if (ctx.world.self.goal.fleeing && ctx.world.self.goal.recalling) {
+    const heal = borgHeal(ctx, posDanger);
+    if (heal) return heal;
   }
   const ratio = ctx.world.self.gameRatio;
   if (ctx.world.self.goal.recalling && ctx.world.self.goal.recalling <= ratio * 2 && !trait3(ctx, 105 /* CDEPTH */)) {
@@ -15794,7 +16810,7 @@ function borgCaution(ctx, flow) {
   }
   if (!fs.fightingUnique && fs.timeTown + (ctx.world.clock - fs.began) > 200 && borgRestock(ctx, trait3(ctx, 105 /* CDEPTH */))) {
     ctx.world.self.goal.leaving = true;
-    if (!ctx.world.self.goal.fleeing && trait3(ctx, 231 /* ACCW */) < 2 && trait3(ctx, 39 /* FOOD */) > 3 && trait3(ctx, 213 /* AFUEL */) > 2 && ctx.world.clock - fs.began > 400) {
+    if (!ctx.world.self.goal.fleeing && trait3(ctx, 236 /* ACCW */) < 2 && trait3(ctx, 39 /* FOOD */) > 3 && trait3(ctx, 218 /* AFUEL */) > 2 && ctx.world.clock - fs.began > 400) {
       ctx.world.self.goal.fleeing = true;
     }
   } else if (posDanger > trait3(ctx, 27 /* CURHP */) * 2) {
@@ -15883,7 +16899,7 @@ function borgCaution(ctx, flow) {
   const curhp = trait3(ctx, 27 /* CURHP */);
   const maxhp = trait3(ctx, 28 /* MAXHP */);
   const depth = trait3(ctx, 105 /* CDEPTH */);
-  if ((curhp < idiv(maxhp, 3) || curhp < idiv(maxhp, 2) && curhp < trait3(ctx, 35 /* CLEVEL */) * 3) && trait3(ctx, 231 /* ACCW */) < 3 && trait3(ctx, 214 /* AHEAL */) < 1 && depth && ctx.rng.randint0(100) < 25) {
+  if ((curhp < idiv(maxhp, 3) || curhp < idiv(maxhp, 2) && curhp < trait3(ctx, 35 /* CLEVEL */) * 3) && trait3(ctx, 236 /* ACCW */) < 3 && trait3(ctx, 219 /* AHEAL */) < 1 && depth && ctx.rng.randint0(100) < 25) {
     self.goal.leaving = true;
     self.goal.fleeing = true;
   }
@@ -15891,7 +16907,7 @@ function borgCaution(ctx, flow) {
     self.goal.leaving = true;
     self.goal.fleeing = true;
   }
-  if (trait3(ctx, 27 /* CURHP */) < idiv(trait3(ctx, 28 /* MAXHP */), 10) || posDanger > trait3(ctx, 27 /* CURHP */) && trait3(ctx, 211 /* ATELEPORT */) + trait3(ctx, 212 /* AESCAPE */) <= 2 && trait3(ctx, 27 /* CURHP */) < idiv(trait3(ctx, 28 /* MAXHP */), 4) || trait3(ctx, 215 /* AEZHEAL */) > 5 && trait3(ctx, 27 /* CURHP */) < idiv(trait3(ctx, 28 /* MAXHP */), 4) || trait3(ctx, 28 /* MAXHP */) - trait3(ctx, 27 /* CURHP */) >= 600 && fs.fightingUnique && trait3(ctx, 105 /* CDEPTH */) >= 85) {
+  if (trait3(ctx, 27 /* CURHP */) < idiv(trait3(ctx, 28 /* MAXHP */), 10) || posDanger > trait3(ctx, 27 /* CURHP */) && trait3(ctx, 216 /* ATELEPORT */) + trait3(ctx, 217 /* AESCAPE */) <= 2 && trait3(ctx, 27 /* CURHP */) < idiv(trait3(ctx, 28 /* MAXHP */), 4) || trait3(ctx, 220 /* AEZHEAL */) > 5 && trait3(ctx, 27 /* CURHP */) < idiv(trait3(ctx, 28 /* MAXHP */), 4) || trait3(ctx, 28 /* MAXHP */) - trait3(ctx, 27 /* CURHP */) >= 600 && fs.fightingUnique && trait3(ctx, 105 /* CDEPTH */) >= 85) {
     const c = borgQuaffPotion(ctx, SVAL.potion.star_healing) ?? borgQuaffPotion(ctx, SVAL.potion.healing) ?? borgQuaffPotion(ctx, SVAL.potion.life);
     if (c) return c;
   }
@@ -16157,10 +17173,12 @@ function storeCfg() {
 function buildStoreDeps(session) {
   const res = session.resolvers;
   const began = session.flow.state.borgBegan;
+  const constants = session.ctx?.view.constants();
   const common = {
     mem: session.storeMem,
     shopKnown: (shop) => !!session.flow.state.shopX[shop] && !!session.flow.state.shopY[shop],
     began,
+    ...constants?.storeInvenMax === void 0 ? {} : { storeInvenMax: constants.storeInvenMax },
     ...storeCfg(),
     isAware,
     isIdent,
@@ -16271,9 +17289,6 @@ function primeSession(session, ctx) {
 function prefixI(name, pfx) {
   return name.toLowerCase().startsWith(pfx.toLowerCase());
 }
-function stristr(name, needle) {
-  return name.toLowerCase().includes(needle.toLowerCase());
-}
 var SUMMON_FLAGS = [
   "S_KIN",
   "S_HI_DEMON",
@@ -16301,6 +17316,7 @@ function borgNearMonsterType(ctx, dist4) {
   const t = w.self.trait;
   const fight = getFightState(w);
   const danger2 = getDangerGlobals(w);
+  const raceBase = getThinkSession(w).resolvers.raceBase;
   fight.fightingSummoner = false;
   fight.fightingUnique = 0;
   fight.fightingEvilUnique = false;
@@ -16311,7 +17327,8 @@ function borgNearMonsterType(ctx, dist4) {
     byId.set(m.id, {
       race: m.race,
       raceFlags: m.raceFlags,
-      spellFlags: m.spellFlags
+      spellFlags: m.spellFlags,
+      knownSpellFlags: m.knownSpellFlags
     });
   }
   const clevel = t[35 /* CLEVEL */] ?? 0;
@@ -16320,6 +17337,10 @@ function borgNearMonsterType(ctx, dist4) {
   const px = w.self.c.x;
   const py = w.self.c.y;
   let breederCount = 0;
+  for (const [, kill] of w.kills.entries()) {
+    if (kill.isMultiplier) breederCount += 1;
+  }
+  w.facts.breederCount = breederCount;
   let morgoth = false;
   for (const [i, kill] of w.kills.entries()) {
     const info = byId.get(kill.mIdx);
@@ -16327,29 +17348,29 @@ function borgNearMonsterType(ctx, dist4) {
     const name = info.race;
     const rflags = info.raceFlags;
     const has2 = (f) => rflags.includes(f);
-    if (has2("MULTIPLY")) breederCount += 1;
-    if (clevel <= 5 && name.includes("Squint")) w.facts.scaryGuyOnLevel = true;
-    if (clevel <= 6 && (cls === CLASS_MAGE || cls === CLASS_PRIEST) && name.includes("Squint"))
+    if (clevel <= 5 && name === "squint-eyed rogue") w.facts.scaryGuyOnLevel = true;
+    if (clevel <= 6 && (cls === CLASS_MAGE || cls === CLASS_PRIEST) && name === "squint-eyed rogue")
       w.facts.scaryGuyOnLevel = true;
-    if (clevel <= 5 && (prefixI(name, "Grip") || prefixI(name, "Fang") || prefixI(name, "small kobold")))
+    if (clevel <= 5 && (name === "Grip, Farmer Maggot's Dog" || name === "Fang, Farmer Maggot's Dog" || name === "small kobold"))
       w.facts.scaryGuyOnLevel = true;
-    if (clevel <= 8 && (prefixI(name, "soldier") || prefixI(name, "cutpurse") || prefixI(name, "acolyte") || prefixI(name, "apprentice") || prefixI(name, "kobold") || prefixI(name, "jackal") || prefixI(name, "shrieker") || prefixI(name, "Farmer Maggot") || name.includes("Filthy street urchin") || name.includes("Battle-scarred veteran") || name.includes("Mean-looking mercenary")))
+    if (clevel <= 8 && (name === "soldier" || name === "cutpurse" || name === "acolyte" || name === "apprentice" || name === "kobold" || name === "shrieker mushroom patch" || name === "Farmer Maggot" || name === "filthy street urchin" || name === "battle-scarred veteran" || name === "mean-looking mercenary"))
       w.facts.scaryGuyOnLevel = true;
-    if (clevel <= 15 && (prefixI(name, "Bullroarer") || (prefixI(name, "giant white mouse") || prefixI(name, "white worm mass") || prefixI(name, "green worm mass")) && breederCount >= clevel))
+    if (clevel <= 15 && (name === "Bullroarer the Hobbit" || (name === "giant white mouse" || name === "white worm mass" || name === "green worm mass") && breederCount >= clevel))
       w.facts.scaryGuyOnLevel = true;
-    if (clevel <= 20 && (prefixI(name, "cave spider") || prefixI(name, "red naga") || prefixI(name, "giant red frog") || prefixI(name, "radiation eye") || prefixI(name, "yellow worm mass") && breederCount >= clevel))
+    if (clevel <= 20 && (name === "cave spider" || name === "red naga" || name === "giant red frog" || name === "radiation eye" || name === "yellow worm mass" && breederCount >= clevel))
       w.facts.scaryGuyOnLevel = true;
-    if (clevel < 45 && (prefixI(name, "gravity") || prefixI(name, "inertia") || prefixI(name, "ancient dragon") || prefixI(name, "Beorn") || prefixI(name, "dread")))
+    if (clevel < 45 && (name === "gravity hound" || name === "inertia hound" || prefixI(raceBase?.(kill.rIdx) ?? "", "ancient dragon") || // borg_near_monster_type (27e4ce3d7) uses the family.
+    name === "Beorn, the Shape-Changer" || name === "dread"))
       w.facts.scaryGuyOnLevel = true;
-    if (!(t[100 /* SRNTHR */] ?? 0) && (prefixI(name, "Oss") || prefixI(name, "dracolich") || prefixI(name, "dracolisk")))
+    if (!(t[100 /* SRNTHR */] ?? 0) && (name === "Oss\xEB, Herald of Ulmo" || name === "dracolich" || name === "dracolisk"))
       w.facts.scaryGuyOnLevel = true;
-    if (!(t[95 /* SRBLIND */] ?? 0) && (prefixI(name, "light hound") && !(t[93 /* SRLITE */] ?? 0) || prefixI(name, "dark hound") && !(t[94 /* SRDARK */] ?? 0)))
+    if (!(t[95 /* SRBLIND */] ?? 0) && (name === "light hound" && !(t[93 /* SRLITE */] ?? 0) || name === "dark hound" && !(t[94 /* SRDARK */] ?? 0)))
       w.facts.scaryGuyOnLevel = true;
-    if (!(t[101 /* SRKAOS */] ?? 0) && !(t[96 /* SRCONF */] ?? 0) && stristr(name, "chaos"))
+    if (!(t[101 /* SRKAOS */] ?? 0) && !(t[96 /* SRCONF */] ?? 0) && info.knownSpellFlags.includes("BR_CHAO"))
       w.facts.scaryGuyOnLevel = true;
-    if (!(t[96 /* SRCONF */] ?? 0) && (prefixI(name, "pukelman") || prefixI(name, "night mare")))
+    if (!(t[96 /* SRCONF */] ?? 0) && (name === "pukelman" || name === "night mare"))
       w.facts.scaryGuyOnLevel = true;
-    if (!(t[73 /* RPOIS */] ?? 0) && prefixI(name, "drolem"))
+    if (!(t[73 /* RPOIS */] ?? 0) && name === "drolem")
       w.facts.scaryGuyOnLevel = true;
     const ax = Math.abs(kill.pos.x - px);
     const ay = Math.abs(kill.pos.y - py);
@@ -16360,7 +17381,7 @@ function borgNearMonsterType(ctx, dist4) {
       if (has2("QUESTOR")) fight.fightingUnique += 10;
       fight.fightingUnique += 1;
       if (has2("EVIL")) fight.fightingEvilUnique = true;
-      if (prefixI(name, "Morgoth")) {
+      if (kill.isMorgoth) {
         morgoth = true;
         w.lastMorgoth = w.clock;
       }
@@ -16610,9 +17631,9 @@ function borgLeaveLevel(ctx, session, bored) {
   }
   if (T(ctx, 106 /* MAXDEPTH */) >= T(ctx, 105 /* CDEPTH */) + 10 && T(ctx, 105 /* CDEPTH */) <= 12 && timeAway > 3500)
     g.rising = true;
-  if (!w.facts.vaultOnLevel && T(ctx, 264 /* PREP_BIG_FIGHT */) && (T(ctx, 215 /* AEZHEAL */) >= 3 || T(ctx, 216 /* ALIFE */) >= 1))
+  if (!w.facts.vaultOnLevel && T(ctx, 269 /* PREP_BIG_FIGHT */) && (T(ctx, 220 /* AEZHEAL */) >= 3 || T(ctx, 221 /* ALIFE */) >= 1))
     g.rising = true;
-  if (T(ctx, 105 /* CDEPTH */) === 99 && T(ctx, 263 /* SAURON_DEAD */) && self.readyMorgoth !== 1) dir = -1;
+  if (T(ctx, 105 /* CDEPTH */) === 99 && T(ctx, 268 /* SAURON_DEAD */) && self.readyMorgoth !== 1) dir = -1;
   if (T(ctx, 107 /* KING */)) dir = 1;
   if (T(ctx, 105 /* CDEPTH */) < 100 && borgPrepared(ctx, 99) === null) dir = 1;
   if (!dir && g.rising) dir = -1;
@@ -16660,7 +17681,7 @@ function borgThinkDungeonLight(ctx, session) {
   }
   const noLight2 = !T(ctx, 26 /* LIGHT */);
   if (noLight2 && T(ctx, 105 /* CDEPTH */) >= 1) {
-    if (w.self.goal.recalling) return ctx.act.rest(9);
+    if (w.self.goal.recalling && !T(ctx, 115 /* ISPOISONED */) && !T(ctx, 116 /* ISCUT */)) return ctx.act.rest(9);
     const wear = borgWearStuff(ctx, deps);
     if (wear) return wear;
     const light = borgMaintainLight(ctx, deps);
@@ -16798,6 +17819,7 @@ function borgThinkDungeon(ctx, session) {
     w.resetLevel = true;
     return ctx.act.hold();
   }
+  if (w.clock >= 2147483647 - 3e3) return null;
   {
     const cmd = NOT_PORTED();
     if (cmd) return cmd;
@@ -16806,7 +17828,6 @@ function borgThinkDungeon(ctx, session) {
     const cmd = borgPickUpHere(ctx, session);
     if (cmd) return cmd;
   }
-  if (w.clock >= 3e4) return null;
   if (w.clock - st2.borgBegan >= 1e4) {
     g.leaving = true;
     g.fleeing = true;
@@ -16829,15 +17850,10 @@ function borgThinkDungeon(ctx, session) {
     g.leaving = true;
     g.fleeing = true;
   }
-  let breeders = 0;
-  const facts = getDangerGlobals(w).resolveFacts;
-  for (const [i, k] of w.kills.entries()) {
-    if (!k.awake) continue;
-    if (facts(ctx, i).flags.has("MULTIPLY")) breeders += 1;
-  }
+  const breeders = w.facts.breederCount;
   if (breeders >= 3) w.facts.breederLevel = true;
   if (breeders >= Math.min(T(ctx, 35 /* CLEVEL */) + 2, 5) && (T(ctx, 38 /* RECALL */) <= 0 || T(ctx, 35 /* CLEVEL */) < 35)) {
-    if (!g.ignoring && w.clock >= 2500) g.ignoring = true;
+    if (!g.ignoring && w.clock - st2.borgBegan >= 2500) g.ignoring = true;
     g.leaving = true;
     g.fleeing = true;
   }
@@ -17000,7 +18016,7 @@ function borgThinkDungeon(ctx, session) {
     const dn = flow.toStairs(ctx, true, GOAL_FLEE, false, false);
     if (dn) return dn;
   }
-  if (!T(ctx, 107 /* KING */) && w.facts.morgothOnLevel && !dg.morgothPosition && T(ctx, 230 /* AGLYPH */) >= 10 && !T(ctx, 112 /* ISBLIND */) && !T(ctx, 114 /* ISCONFUSED */)) {
+  if (!T(ctx, 107 /* KING */) && w.facts.morgothOnLevel && !dg.morgothPosition && T(ctx, 235 /* AGLYPH */) >= 10 && !T(ctx, 112 /* ISBLIND */) && !T(ctx, 114 /* ISCONFUSED */)) {
     const flowMisc = borgFlowOld(ctx, st2, GOAL_MISC);
     if (flowMisc) return flowMisc;
     const glyph = flow.toGlyph(ctx);
@@ -17219,10 +18235,10 @@ function borgThinkDungeon(ctx, session) {
     const cmd = flow.toKillDirect(ctx, false);
     if (cmd) return cmd;
   }
-  if (g.recalling && borgDanger(ctx, self.c.y, self.c.x, 1, true, false) <= 0) {
+  if (g.recalling && !T(ctx, 115 /* ISPOISONED */) && !T(ctx, 116 /* ISCUT */) && borgDanger(ctx, self.c.y, self.c.x, 1, true, false) <= 0) {
     return ctx.act.rest(9);
   }
-  if (T(ctx, 105 /* CDEPTH */) === 0 && w.clock - st2.borgBegan > 800 || w.clock > 28e3)
+  if (T(ctx, 105 /* CDEPTH */) === 0 && w.clock - st2.borgBegan > 800 || w.clock - st2.borgBegan > 28e3)
     w.resetLevel = true;
   self.noRetreat = 5;
   if (dg.avoidance < T(ctx, 27 /* CURHP */) * 2) {
@@ -17616,9 +18632,9 @@ function isInvisibleAttacker(who) {
   const lower = who.toLowerCase();
   return lower.startsWith("something") || lower.startsWith("it");
 }
-function locateAttacker(w, names, who, r) {
+function locateAttacker(w, names2, who, r) {
   if (isInvisibleAttacker(who)) {
-    w.self.temp.needSeeInvis = w.clock;
+    if (w.clock - w.self.temp.needSeeInvis > 50) w.self.temp.needSeeInvis = w.clock;
     return 0;
   }
   const wanted = raceNameOf(who).toLowerCase();
@@ -17627,7 +18643,7 @@ function locateAttacker(w, names, who, r) {
   let best = 0;
   let bestD = r + 1;
   for (const [i, k] of w.kills.entries()) {
-    const name = names.get(k.mIdx);
+    const name = names2.get(k.mIdx);
     if (name === void 0) continue;
     if (name.toLowerCase() !== wanted) continue;
     const d = distance2(px, py, k.pos.x, k.pos.y);
@@ -17643,8 +18659,9 @@ function whoBefore(msg, m) {
   if (at <= 0) return null;
   return msg.slice(0, at - 1);
 }
-function borgReactMessages(world, messages, visibleIds, names = /* @__PURE__ */ new Map(), tables = emptyMessageTables()) {
+function borgReactMessages(world, messages, visibleIds, names2 = /* @__PURE__ */ new Map(), tables = emptyMessageTables()) {
   let deleted = 0;
+  let ignoreCombat = !!world.self.trait[119 /* ISPARALYZED */];
   const hitDist = 1;
   const cdepth = world.self.trait[105 /* CDEPTH */] ?? 0;
   const hitFear = 4 * (Math.trunc(cdepth / 5) + 1);
@@ -17656,7 +18673,11 @@ function borgReactMessages(world, messages, visibleIds, names = /* @__PURE__ */ 
   for (const raw of messages) {
     const msg = raw.trim();
     if (!msg) continue;
-    if (anyPrefix(msg, PREFIX_KILL) || anySuffix(msg, SUFFIX_DIED)) {
+    if (msg === "You have been knocked out." || /^You are paraly[sz]ed[.!]?$/u.test(msg)) {
+      ignoreCombat = true;
+      continue;
+    }
+    if (!ignoreCombat && (anyPrefix(msg, PREFIX_KILL) || anySuffix(msg, SUFFIX_DIED))) {
       const k = locateStaleKill(world, visibleIds, 20);
       if (k > 0) {
         world.kills.delete(k, world);
@@ -17664,7 +18685,7 @@ function borgReactMessages(world, messages, visibleIds, names = /* @__PURE__ */ 
       }
       continue;
     }
-    if (anySuffix(msg, SUFFIX_BLINK)) {
+    if (!ignoreCombat && anySuffix(msg, SUFFIX_BLINK)) {
       const k = locateStaleKill(world, visibleIds, 20);
       if (k > 0) {
         world.kills.delete(k, world);
@@ -17741,6 +18762,14 @@ function borgReactMessages(world, messages, visibleIds, names = /* @__PURE__ */ 
     }
     if (msg.startsWith("You feel yourself slow down.")) {
       world.self.temp.fast = false;
+      continue;
+    }
+    if (msg.startsWith("You start sprinting.")) {
+      world.self.temp.sprint = true;
+      continue;
+    }
+    if (msg.startsWith("You suddenly stop sprinting.")) {
+      world.self.temp.sprint = false;
       continue;
     }
     if (msg.startsWith("You feel righteous")) {
@@ -17823,10 +18852,11 @@ function borgReactMessages(world, messages, visibleIds, names = /* @__PURE__ */ 
       world.self.temp.shield = false;
       continue;
     }
+    if (ignoreCombat) continue;
     const missSuffix = SUFFIX_MISS_BY.find((s) => msg.endsWith(s));
     if (missSuffix !== void 0) {
       const who = msg.slice(0, msg.length - missSuffix.length);
-      if (locateAttacker(world, names, who, hitDist) === 0) raiseFear(missFear);
+      if (locateAttacker(world, names2, who, hitDist) === 0) raiseFear(missFear);
       continue;
     }
     let hit = null;
@@ -17838,7 +18868,7 @@ function borgReactMessages(world, messages, visibleIds, names = /* @__PURE__ */ 
     }
     if (hit) {
       const who = whoBefore(msg, hit);
-      if (who !== null && locateAttacker(world, names, who, hitDist) === 0) {
+      if (who !== null && locateAttacker(world, names2, who, hitDist) === 0) {
         raiseFear(hitFear);
       }
       continue;
@@ -17847,7 +18877,7 @@ function borgReactMessages(world, messages, visibleIds, names = /* @__PURE__ */ 
       for (const entry of tables.spellInvisible) {
         if (borgMessageContains(msg, entry.message)) {
           raiseFear(borgFearSpell(world, entry.index));
-          world.self.temp.needSeeInvis = world.clock;
+          if (world.clock - world.self.temp.needSeeInvis > 50) world.self.temp.needSeeInvis = world.clock;
           break;
         }
       }
@@ -17858,7 +18888,7 @@ function borgReactMessages(world, messages, visibleIds, names = /* @__PURE__ */ 
       const at = msg.indexOf(entry.message.p1);
       if (at <= 0) break;
       const who = msg.slice(0, at - 1);
-      if (locateAttacker(world, names, who, hitDist) === 0) {
+      if (locateAttacker(world, names2, who, hitDist) === 0) {
         raiseFear(borgFearSpell(world, entry.index));
       }
       break;
@@ -17880,7 +18910,7 @@ function perceive(world, view, memo, tables = emptyMessageTables(), valuation = 
   if (newLevel) {
     world.wipeLevel(p.depth);
     world.resetLevel = false;
-    world.lastMorgoth = 1;
+    world.lastMorgoth = 0;
     memo.lastDepth = p.depth;
     memo.initialized = true;
   }
@@ -17935,9 +18965,15 @@ function ingestMap(world, view) {
       if (!c) continue;
       if (!c.known && !c.inView) continue;
       const g = world.map.at(x, y);
+      const wasFloor = borgCaveFloorGrid(g);
       if (c.feat !== FEAT.NONE && (c.inView || !(g.info & BORG_IGNORE_MAP))) {
         g.feat = c.feat;
         if (c.inView) g.info &= ~BORG_IGNORE_MAP;
+      }
+      if (wasFloor !== borgCaveFloorGrid(g)) {
+        world.self.whenWizardLight = 0;
+        world.self.whenDetectWalls = 0;
+        world.invalidateDanger();
       }
       g.trap = c.trap;
       g.vault = c.vault === true;
@@ -17962,7 +18998,7 @@ function borgUpdateLight(world, view) {
   }
   const cy = world.self.c.y;
   const cx = world.self.c.x;
-  const radius = world.self.trait[26 /* LIGHT */] ?? 0;
+  const radius = Math.max((world.self.trait[26 /* LIGHT */] ?? 0) - 1, 0);
   const lightUp = (y, x) => {
     if (!map.inBounds(x, y)) return;
     map.at(x, y).info |= BORG_LIGHT;
@@ -18037,17 +19073,17 @@ function ingestMonsters(world, view, raceSymbol) {
   }
   const hallucinating = (world.self.trait[120 /* ISIMAGE */] ?? 0) !== 0;
   const visibleIds = /* @__PURE__ */ new Set();
-  const names = /* @__PURE__ */ new Map();
+  const names2 = /* @__PURE__ */ new Map();
   for (const m of hallucinating ? [] : view.monsters()) {
     if (!m.visible) continue;
     visibleIds.add(m.id);
-    names.set(m.id, m.race);
+    names2.set(m.id, m.race);
     let idx = byMidx.get(m.id);
     const isNew = idx === void 0;
     if (idx === void 0) {
       idx = world.kills.alloc();
       byMidx.set(m.id, idx);
-      if (world.clock < world.self.temp.needSeeInvis + 5) {
+      if (world.clock - world.self.temp.needSeeInvis > 45) {
         clearLocalRegionFear(world);
       }
     }
@@ -18057,7 +19093,7 @@ function ingestMonsters(world, view, raceSymbol) {
     const fellAsleep = !isNew && k.awake && m.asleep;
     k.mIdx = m.id;
     k.rIdx = m.raceIndex;
-    k.isMorgoth = m.race.toLowerCase().startsWith("morgoth");
+    k.isMorgoth = m.race === "Morgoth, Lord of Darkness";
     k.known = true;
     k.ox = k.pos.x;
     k.oy = k.pos.y;
@@ -18104,7 +19140,7 @@ function ingestMonsters(world, view, raceSymbol) {
     if (world.clock - k.when < BORG_EXPIRE_TURNS && !imageAndAfraid) continue;
     world.kills.delete(i, world);
   }
-  return { ids: visibleIds, names };
+  return { ids: visibleIds, names: names2 };
 }
 function clearLocalRegionFear(world) {
   const region = getFearCaches(world).region2d;
@@ -18112,7 +19148,7 @@ function clearLocalRegionFear(world) {
   const x0 = Math.trunc(world.self.c.x / 11);
   const y1 = y0 > 0 ? y0 - 1 : 0;
   const x1 = x0 > 0 ? x0 - 1 : 0;
-  const y2 = x0 < 5 ? x0 + 1 : 5;
+  const y2 = y0 < 5 ? y0 + 1 : 5;
   const x2 = x0 < 17 ? x0 + 1 : 17;
   const zero = (ry, rx) => {
     const row = region[ry];
@@ -18257,6 +19293,7 @@ function itemChoiceAnswer(controller) {
 }
 function createBorg(opts = {}) {
   const world = new BorgWorld();
+  world.clock = 10;
   const rng = makeBorgRng(opts.rngSeed);
   const memo = makePerceiveMemo();
   setBorgCfg(opts.cfg ?? {});
@@ -18312,9 +19349,8 @@ function createBorg(opts = {}) {
     const depth = view.player().depth;
     if (world.resetLevel || depth !== lastDepth) {
       const fs = getFightState(world);
-      if (!world.resetLevel && lastDepth <= 0) fs.timeTown = 0;
+      if (lastDepth < 0 || lastDepth === 0 && depth > 0) fs.timeTown = 0;
       else fs.timeTown += world.clock - fs.began;
-      world.clock = 1e3;
       session.flow.state.borgTAntisummon = 0;
       fs.tAntisummon = 0;
       fs.began = world.clock;
@@ -18418,8 +19454,8 @@ function equippedActivation(item, objects) {
 function findActivatedItem(ctx, act, checkCharge, objects) {
   for (const item of ctx.view.equipment()) {
     if (!item) continue;
-    const record = equippedActivation(item, objects);
-    if (!record || actToken(record) !== act) continue;
+    const record2 = equippedActivation(item, objects);
+    if (!record2 || actToken(record2) !== act) continue;
     if (checkCharge && item.timeout >= 1) continue;
     return item;
   }
@@ -18430,24 +19466,24 @@ function makeCoreResolvers(input) {
   const resolveMonsterFacts = (ctx, killIndex) => {
     const kill = ctx.world.kills.at(killIndex);
     const race = byRidx.get(kill.rIdx);
-    const record = input.raceRecord?.(kill.rIdx) ?? (race ? raceRecord(race) : void 0);
-    if (!record) return { ...defaultResolveMonsterFacts(ctx, killIndex), dChar: input.raceSymbol?.(kill.rIdx) };
+    const record2 = input.raceRecord?.(kill.rIdx) ?? (race ? raceRecord(race) : void 0);
+    if (!record2) return { ...defaultResolveMonsterFacts(ctx, killIndex), dChar: input.raceSymbol?.(kill.rIdx) };
     return {
-      rIdx: record.ridx,
-      dChar: record.dChar ?? input.raceSymbol?.(kill.rIdx),
-      flags: record.flags,
-      level: record.level,
-      sleep: record.sleep,
-      spellPower: record.spellPower,
-      freqInnate: record.freqInnate,
-      freqSpell: record.freqSpell,
-      hasFriends: record.hasFriends,
-      blows: record.blows.map((b) => ({
+      rIdx: record2.ridx,
+      dChar: record2.dChar ?? input.raceSymbol?.(kill.rIdx),
+      flags: record2.flags,
+      level: record2.level,
+      sleep: record2.sleep,
+      spellPower: record2.spellPower,
+      freqInnate: record2.freqInnate,
+      freqSpell: record2.freqSpell,
+      hasFriends: record2.hasFriends,
+      blows: record2.blows.map((b) => ({
         dice: b.dice,
         sides: b.sides,
         effect: borgMonBlowEffect(b.effect)
       })),
-      spells: record.spells
+      spells: record2.spells
     };
   };
   const objects = input.objects;
@@ -18494,764 +19530,8 @@ function makeCoreResolvers(input) {
     loadoutPower: (ctx, change) => borgSimulatePower(ctx, change),
     loadoutDanger: (ctx, change) => borgSimulateDanger(ctx, change),
     loadoutDangerAnswer: (ctx, change) => borgSimulateDangerAnswer(ctx, change),
-    birthRandarts: () => input.birthRandarts?.() ?? null
-  };
-}
-
-// src/api2/caches.ts
-var RaceBook = class {
-  records = /* @__PURE__ */ new Map();
-  missing = /* @__PURE__ */ new Set();
-  get(ridx) {
-    return this.records.get(ridx);
-  }
-  /** Read the races of these indexes that are not known yet. */
-  async ensure(truth, indexes) {
-    const wanted = [...new Set(indexes)].filter((index) => !this.records.has(index) && !this.missing.has(index));
-    await Promise.all(
-      wanted.map(async (index) => {
-        const race = await truth.race(index);
-        if (race === null) {
-          this.missing.add(index);
-          return;
-        }
-        this.records.set(index, {
-          ridx: race.ridx,
-          flags: new Set(race.flags),
-          level: race.level,
-          sleep: race.sleep,
-          spellPower: race.spellPower,
-          freqInnate: race.freqInnate,
-          freqSpell: race.freqSpell,
-          hasFriends: race.hasFriends,
-          blows: race.blows.map((blow) => ({ dice: blow.dice, sides: blow.sides, effect: blow.effect })),
-          spells: [...race.spells].sort((a, b) => a - b)
-        });
-      })
-    );
-  }
-};
-var ActivationBook = class {
-  names = /* @__PURE__ */ new Map();
-  artifact(name) {
-    return this.names.get(`a:${name}`) ?? null;
-  }
-  ego(name) {
-    return this.names.get(`e:${name}`) ?? null;
-  }
-  kind(tval, sval) {
-    return this.names.get(`k:${String(tval)}:${String(sval)}`) ?? null;
-  }
-  /** Hypothetical equipment needs activation identities even when the item has never been worn. */
-  async ensure(api, items) {
-    const asks = /* @__PURE__ */ new Map();
-    for (const item of items) {
-      if (item === null || !item.activation) continue;
-      if (item.artifact && item.artifactName) asks.set(`a:${item.artifactName}`, { artifact: item.artifactName });
-      if (item.ego && item.egoName) asks.set(`e:${item.egoName}`, { ego: item.egoName });
-      asks.set(`k:${String(item.tval)}:${String(item.sval)}`, { tval: item.tval, sval: item.sval });
-    }
-    await Promise.all(
-      [...asks].filter(([key]) => !this.names.has(key)).map(async ([key, ref]) => {
-        const result = await api.content.activation(ref);
-        if (!result.ok) return;
-        this.names.set(key, result.value === null ? null : { name: result.value.name });
-      })
-    );
-  }
-};
-var SIMULATIONS_PER_ROUND = 48;
-var LoadoutBook = class {
-  gear = "";
-  answers = /* @__PURE__ */ new Map();
-  asked = /* @__PURE__ */ new Set();
-  wanted = /* @__PURE__ */ new Map();
-  /** Start a decision over this set of gear. */
-  begin(gear) {
-    if (gear === this.gear) return;
-    this.gear = gear;
-    this.answers.clear();
-    this.asked.clear();
-    this.wanted.clear();
-  }
-  /** How many answered questions the cache holds, for the log. */
-  get size() {
-    return this.answers.size;
-  }
-  /** Whether the last decision asked something the cache could not answer. */
-  get pending() {
-    return this.wanted.size > 0;
-  }
-  /** The answer for a change, or null while it is being read. */
-  answer(change) {
-    const key = JSON.stringify(change);
-    const base = this.answers.get("{}");
-    if (key !== "{}" && base === void 0) this.want("{}", {});
-    const hit = this.answers.get(key);
-    if (hit === void 0) {
-      this.want(key, change);
-      return null;
-    }
-    return key === "{}" || base !== void 0 ? hit : null;
-  }
-  want(key, change) {
-    if (this.asked.has(key)) return;
-    this.wanted.set(key, change);
-  }
-  /** Read the recorded questions from the game, up to a round's worth. Returns how many answers arrived. */
-  async settle(api, convert) {
-    const round = [...this.wanted].slice(0, SIMULATIONS_PER_ROUND);
-    const gear = this.gear;
-    for (const [key] of round) {
-      this.wanted.delete(key);
-      this.asked.add(key);
-    }
-    let arrived = 0;
-    await Promise.all(
-      round.map(async ([key, change]) => {
-        const result = await api.view.simulateLoadout(change);
-        if (!result.ok || gear !== this.gear) return;
-        this.answers.set(key, convert(result.value));
-        arrived += 1;
-      })
-    );
-    return arrived;
-  }
-};
-function gearSignature(inventory, equipment2, stores, player) {
-  const one = (item) => item === null ? "-" : `${String(item.handle)}:${item.kindKey}:${String(item.number)}:${String(item.toH)}:${String(item.toD)}:${String(item.toA)}`;
-  const stock = stores.map((store2) => `${String(store2.feat)}[${store2.stock.map(one).join(",")}]`).join(";");
-  return `${inventory.map(one).join(",")}|${equipment2.map(one).join(",")}|${stock}|${String(player?.level ?? 0)}|${String(player?.shopnum ?? -1)}`;
-}
-
-// src/api2/feed.ts
-async function watchMessages(api) {
-  let batch = [];
-  const result = await api.events.on("message", (event) => {
-    batch.push(event.text);
-  });
-  const subscription = result.ok ? result.value : null;
-  return {
-    drain: () => {
-      const out = batch;
-      batch = [];
-      return out;
-    },
-    stop: async () => {
-      if (subscription !== null) await api.events.off(subscription);
-    }
-  };
-}
-
-// src/trait/frame.ts
-var STAT_KEYS = ["str", "int", "wis", "dex", "con"];
-function statsOf(record) {
-  const stats = record?.["stats"];
-  const obj = stats !== null && typeof stats === "object" && !Array.isArray(stats) ? stats : {};
-  return STAT_KEYS.map((key) => typeof obj[key] === "number" ? obj[key] : 0);
-}
-function frameFromRecords(race, cls) {
-  const r = statsOf(race);
-  const c = statsOf(cls);
-  const frame = { statAdj: r.map((v, i) => v + (c[i] ?? 0)) };
-  const magic = cls?.["magic"];
-  if (magic !== null && typeof magic === "object" && !Array.isArray(magic)) {
-    const m = magic;
-    let total = 0;
-    for (const book of Array.isArray(cls?.["book"]) ? cls["book"] : []) {
-      if (book === null || typeof book !== "object" || Array.isArray(book)) continue;
-      const spells = book["spell"];
-      if (Array.isArray(spells)) total += spells.length;
-    }
-    return {
-      ...frame,
-      ...typeof m["first"] === "number" ? { spellFirst: m["first"] } : {},
-      ...typeof m["weight"] === "number" ? { spellWeight: m["weight"] } : {},
-      totalSpells: total
-    };
-  }
-  return { ...frame, totalSpells: 0 };
-}
-function frameBook(races, classes) {
-  const byName = (records) => new Map(records.filter((r) => typeof r["name"] === "string").map((r) => [r["name"], r]));
-  const raceRecords = byName(races);
-  const classRecords = byName(classes);
-  const memo = /* @__PURE__ */ new Map();
-  return (race, cls) => {
-    const key = `${race}\0${cls}`;
-    const cached = memo.get(key);
-    if (cached !== void 0) return cached;
-    const r = raceRecords.get(race);
-    const c = classRecords.get(cls);
-    const frame = r && c ? frameFromRecords(r, c) : null;
-    memo.set(key, frame);
-    return frame;
-  };
-}
-
-// src/api2/records.ts
-async function valueOf2(call) {
-  const result = await call;
-  return result.ok ? result.value : null;
-}
-function recordFlags(value) {
-  const lines = Array.isArray(value) ? value : value === void 0 ? [] : [value];
-  const names = /* @__PURE__ */ new Set();
-  for (const line of lines) {
-    if (typeof line !== "string") continue;
-    for (const name of line.split("|")) {
-      const trimmed = name.trim();
-      if (trimmed !== "") names.add(trimmed);
-    }
-  }
-  return names;
-}
-function joined(value) {
-  return Array.isArray(value) ? value.filter((line) => typeof line === "string").join("") : "";
-}
-async function trapKinds(api) {
-  const records = await valueOf2(api.content.records("trap")) ?? [];
-  return records.map((record) => recordFlags(record["flags"]).has("TRAP"));
-}
-async function blowActions(api) {
-  const records = await valueOf2(api.content.records("blow_methods")) ?? [];
-  const out = [];
-  for (const record of records) {
-    const act = record["act"];
-    if (!Array.isArray(act)) continue;
-    for (const line of act) if (typeof line === "string") out.push(line);
-  }
-  return out;
-}
-async function spellMessages(api) {
-  const records = await valueOf2(api.content.records("monster_spell")) ?? [];
-  const table = RSF;
-  const out = [];
-  for (const record of records) {
-    const name = record["name"];
-    const index = typeof name === "string" ? table[name] : void 0;
-    if (index === void 0) continue;
-    const level = (rec) => ({ message: joined(rec["message-vis"]), blindMessage: joined(rec["message-invis"]), missMessage: joined(rec["message-miss"]) });
-    const cutoffs = Array.isArray(record["power-cutoff"]) ? record["power-cutoff"] : [];
-    out.push({
-      index,
-      levels: [level(record), ...cutoffs.filter((cut) => cut !== null && typeof cut === "object" && !Array.isArray(cut)).map(level)]
-    });
-  }
-  return out;
-}
-async function kindCosts(api) {
-  const records = await valueOf2(api.content.records("object")) ?? [];
-  return records.map((record) => typeof record["cost"] === "number" ? record["cost"] : 0);
-}
-async function monsterSymbols(api) {
-  const [races, bases, bound2] = await Promise.all([
-    valueOf2(api.content.records("monster")),
-    valueOf2(api.content.records("monster_base")),
-    valueOf2(api.content.boundRecords("monster"))
-  ]);
-  const baseSymbols = new Map((bases ?? []).map((base) => [base["name"], base["glyph"]]));
-  const byName = /* @__PURE__ */ new Map();
-  for (const race of races ?? []) {
-    const name = race["name"];
-    const symbol = race["glyph"] ?? baseSymbols.get(race["base"]);
-    if (typeof name === "string" && typeof symbol === "string" && !byName.has(name)) byName.set(name, symbol);
-  }
-  const symbols = /* @__PURE__ */ new Map();
-  for (const race of bound2 ?? []) {
-    const symbol = byName.get(race.name);
-    if (symbol !== void 0) symbols.set(race.index, symbol);
-  }
-  return symbols;
-}
-var ITEM_ANALYZERS = /* @__PURE__ */ new WeakMap();
-function itemAnalyzer(api) {
-  const cached = ITEM_ANALYZERS.get(api.content);
-  if (cached) return cached;
-  const read = async () => {
-    const [objects, egos, artifacts, properties] = await Promise.all([
-      valueOf2(api.content.records("object")),
-      valueOf2(api.content.records("ego_item")),
-      valueOf2(api.content.records("artifact")),
-      valueOf2(api.content.records("object_property"))
-    ]);
-    const byName = (records) => {
-      const names = /* @__PURE__ */ new Map();
-      for (const record of records ?? []) names.set(record["name"], names.has(record["name"]) ? null : record);
-      return names;
-    };
-    const egoNames = byName(egos);
-    const artifactNames = byName(artifacts);
-    const negative = new Set((properties ?? []).filter((record) => record["type"] === "flag" && typeof record["power"] === "number" && record["power"] < 0).map((record) => record["code"]));
-    const number = (value) => typeof value === "number" ? value : null;
-    const field = (value, key) => value && typeof value === "object" && !Array.isArray(value) ? value[key] : void 0;
-    return (item) => {
-      const index = /^kind:(\d+)$/.exec(item.kindKey);
-      const kind = index ? objects?.[Number(index[1])] : void 0;
-      const ego = egoNames.get(item.egoName);
-      const artifact = artifactNames.get(item.artifactName);
-      const dice = /^(\d+)d(\d+)$/.exec(String(field(kind?.["attack"], "hd") ?? ""));
-      const flags = recordFlags(ego?.["flags"]);
-      return {
-        cost: kind ? number(kind["cost"]) ?? 0 : null,
-        egoCost: ego ? number(field(ego["info"], "cost")) ?? 0 : null,
-        artifactCost: artifact ? number(artifact["cost"]) ?? 0 : null,
-        dd: dice ? Number(dice[1]) : item.dd,
-        ds: dice ? Number(dice[2]) : item.ds,
-        cursed: item.curses.length > 0 || item.flags.some((flag) => negative.has(flag)),
-        oneRing: artifact ? artifact["act"] === "BIZARRE" : item.artifactName === "'The One Ring'",
-        randomPower: item.ego && (!ego || ["RAND_POWER", "RAND_SUSTAIN", "RAND_BASE_RES", "RAND_HI_RES", "RAND_RES_POWER"].some((flag) => flags.has(flag))),
-        effects: (Array.isArray(kind?.["effect"]) ? kind["effect"] : []).map((effect) => ({
-          index: String(field(effect, "eff") ?? ""),
-          subtype: String(field(effect, "type") ?? "")
-        }))
-      };
-    };
-  };
-  const result = read();
-  ITEM_ANALYZERS.set(api.content, result);
-  return result;
-}
-async function magicRecords(api, effects) {
-  const [objects, classes] = await Promise.all([valueOf2(api.content.boundRecords("object")), valueOf2(api.content.records("class"))]);
-  const kinds = /* @__PURE__ */ new Map();
-  const dungeonBooks = /* @__PURE__ */ new Set();
-  const counts = /* @__PURE__ */ new Map();
-  const spells = /* @__PURE__ */ new Map();
-  const effectAim = new Map(effects.map((effect) => [effect.name, effect.aim]));
-  for (const object of [...objects ?? []].sort((a, b) => a.index - b.index)) {
-    const tval = object.tval;
-    if (tval === void 0) continue;
-    const sval = (counts.get(tval) ?? 0) + 1;
-    counts.set(tval, sval);
-    kinds.set(`${String(tval)}:${object.name}`, { tval, sval });
-  }
-  for (const cls of classes ?? []) {
-    let sidx = 0;
-    for (const book of Array.isArray(cls["book"]) ? cls["book"] : []) {
-      if (book === null || typeof book !== "object" || Array.isArray(book)) continue;
-      if (book["quality"] === "dungeon") dungeonBooks.add(`${String(cls["name"])}:${String(book["name"])}`);
-      for (const spell of Array.isArray(book["spell"]) ? book["spell"] : []) {
-        if (spell === null || typeof spell !== "object" || Array.isArray(spell)) continue;
-        const effect = Array.isArray(spell["effect"]) ? spell["effect"][0] : null;
-        if (effect !== null && typeof effect === "object" && !Array.isArray(effect) && typeof effect["eff"] === "string") {
-          const name = effect["eff"];
-          spells.set(`${String(cls["name"])}:${String(sidx)}`, { name, aim: effectAim.get(name) ?? false });
-        }
-        sidx++;
-      }
-    }
-  }
-  return {
-    bookKind: (tval, name, cls) => {
-      const kind = kinds.get(`${String(tval)}:${name}`) ?? null;
-      return kind === null || cls === void 0 ? kind : { ...kind, dungeon: dungeonBooks.has(`${cls}:${name}`) };
-    },
-    spellEffect: (cls, sidx) => spells.get(`${cls}:${String(sidx)}`) ?? null
-  };
-}
-async function frameRecords(api) {
-  const [races, classes] = await Promise.all([valueOf2(api.content.records("p_race")), valueOf2(api.content.records("class"))]);
-  if (!races || !classes) return null;
-  return frameBook(races, classes);
-}
-var DEFAULT_CONSTANTS = {
-  moveEnergy: 100,
-  maxSight: 20,
-  maxRange: 20,
-  fleeRange: 5,
-  turnRange: 5,
-  reproMonsterMax: 100,
-  reproMonsterRate: 8,
-  glyphHardness: 550,
-  dayLength: 1e4,
-  foodValue: 100,
-  foodStarve: 100,
-  foodFaint: 400,
-  foodWeak: 800,
-  foodHungry: 1500,
-  allocMonsterChance: 500,
-  storeTurns: 1e3,
-  lifeDrainPercent: 2,
-  levelMonsterMax: 1024,
-  floorSize: 23,
-  maxDepth: 128,
-  stairSkip: 1
-};
-var CONSTANT_SOURCES = {
-  maxSight: ["player", "max-sight"],
-  maxRange: ["player", "max-range"],
-  floorSize: ["carry-cap", "floor-size"],
-  maxDepth: ["world", "max-depth"],
-  stairSkip: ["world", "stair-skip"],
-  dayLength: ["world", "day-length"],
-  foodValue: ["player", "food-value"],
-  allocMonsterChance: ["mon-gen", "chance"],
-  storeTurns: ["store", "turns"],
-  lifeDrainPercent: ["mon-play", "life-drain"],
-  levelMonsterMax: ["level-max", "monsters"]
-};
-async function gameConstants(api) {
-  const records = await valueOf2(api.content.records("constants")) ?? [];
-  const lookup = (section, label) => {
-    for (const record of records) {
-      const entries = record[section];
-      if (!Array.isArray(entries)) continue;
-      for (const entry of entries) {
-        if (entry !== null && typeof entry === "object" && !Array.isArray(entry) && entry["label"] === label && typeof entry["value"] === "number") return entry["value"];
-      }
-    }
-    return void 0;
-  };
-  const out = { ...DEFAULT_CONSTANTS };
-  for (const [field, source] of Object.entries(CONSTANT_SOURCES)) {
-    const value = lookup(source[0], source[1]);
-    if (value !== void 0) out[field] = value;
-  }
-  return out;
-}
-var TIMED_RECORDS = {
-  blind: "BLIND",
-  confused: "CONFUSED",
-  afraid: "AFRAID",
-  poisoned: "POISONED",
-  cut: "CUT",
-  stun: "STUN",
-  paralyzed: "PARALYZED",
-  fast: "FAST",
-  sprint: "SPRINT",
-  protEvil: "PROTEVIL",
-  hero: "HERO",
-  shero: "SHERO",
-  shield: "SHIELD",
-  stoneskin: "STONESKIN",
-  blessed: "BLESSED",
-  fastcast: "FASTCAST",
-  resAcid: "OPP_ACID",
-  resElec: "OPP_ELEC",
-  resFire: "OPP_FIRE",
-  resCold: "OPP_COLD",
-  resPois: "OPP_POIS",
-  terror: "TERROR",
-  amnesia: "AMNESIA",
-  image: "IMAGE"
-};
-async function gradeFloors(api) {
-  const records = await valueOf2(api.content.records("player_timed")) ?? [];
-  const out = /* @__PURE__ */ new Map();
-  for (const record of records) {
-    const name = record["name"];
-    const grades = record["grade"];
-    if (typeof name !== "string" || !Array.isArray(grades)) continue;
-    const floors = /* @__PURE__ */ new Map();
-    let floor = 1;
-    for (const grade of grades) {
-      if (grade === null || typeof grade !== "object" || Array.isArray(grade)) continue;
-      const label = grade["name"];
-      if (typeof label === "string" && label !== "" && !floors.has(label)) floors.set(label, floor);
-      if (typeof grade["max"] === "number") floor = grade["max"] + 1;
-    }
-    out.set(name, floors);
-  }
-  return out;
-}
-
-// src/api2/truth.ts
-function borgTruth(mod2) {
-  const truth = mod2.truth;
-  if (truth === void 0) return null;
-  return {
-    async perceivedMonsters() {
-      const result = await truth.monsters();
-      return result.ok ? result.value.filter((monster) => monster.perceived) : null;
-    },
-    async race(index) {
-      const result = await truth.race(index);
-      return result.ok ? result.value : null;
-    }
-  };
-}
-
-// src/api2/world.ts
-function writable(value) {
-  return structuredClone(value);
-}
-function playerView(known, floors) {
-  const { status, recall, descent, ...rest } = writable(known);
-  const timed = {};
-  for (const [field, record] of Object.entries(TIMED_RECORDS)) {
-    const grade = status[field];
-    timed[field] = typeof grade === "string" ? floors.get(record)?.get(grade) ?? 1 : 0;
-  }
-  return {
-    ...rest,
-    status: {
-      ...timed,
-      food: status.food * 100,
-      fearful: status.fearful,
-      countdown: typeof status.countdown === "number" ? status.countdown : 0
-    },
-    recall: recall ? 1 : 0,
-    descent: descent ? 1 : 0
-  };
-}
-function itemView(item, analyze) {
-  const { charging, fuel, ...rest } = writable(item);
-  const view = { ...rest, timeout: fuel ?? charging };
-  return analyze ? { ...view, borgAnalysis: analyze(view) } : view;
-}
-function storeItemView(item, analyze) {
-  const { index, price } = item;
-  return { ...itemView(item, analyze), index, ...price === void 0 ? {} : { price } };
-}
-var BAND_SHARE = { unhurt: 1, somewhat: 0.8, wounded: 0.42, badly: 0.17, almost: 0.05 };
-function knownMonsterView(monster) {
-  const has2 = (status) => monster.status.includes(status);
-  const maxHp = monster.averageHp !== null && monster.averageHp > 0 ? monster.averageHp : 100;
-  const hp = monster.health === "unhurt" ? maxHp : Math.min(maxHp - 1, Math.max(1, Math.round(maxHp * BAND_SHARE[monster.health])));
-  const view = {
-    id: monster.id,
-    race: monster.race,
-    raceIndex: monster.raceIndex,
-    grid: { x: monster.grid.x, y: monster.grid.y },
-    visible: monster.visible,
-    hp,
-    maxHp,
-    speed: monster.raceSpeed,
-    asleep: has2("asleep"),
-    afraid: has2("afraid"),
-    confused: has2("confused"),
-    stunned: has2("stunned"),
-    level: monster.raceLevel,
-    poisoned: false,
-    raceFlags: [...monster.knownFlags],
-    unique: monster.unique,
-    questGuardian: monster.questGuardian,
-    finalGuardian: monster.finalGuardian,
-    spellFlags: [...monster.knownSpells],
-    knownSpellFlags: [...monster.knownSpells]
-  };
-  if (monster.raceId !== void 0) view.raceId = monster.raceId;
-  if (monster.glyph !== void 0) view.glyph = monster.glyph;
-  return view;
-}
-async function monsterViews(known, reads) {
-  const listed = known.monsters ?? [];
-  if (reads.truth === null) return listed.map(knownMonsterView);
-  const real = await reads.truth.perceivedMonsters();
-  if (real === null) return listed.map(knownMonsterView);
-  const byGrid = /* @__PURE__ */ new Map();
-  for (const monster of listed) byGrid.set(`${String(monster.grid.x)},${String(monster.grid.y)}`, monster);
-  const out = [];
-  for (const monster of real) {
-    const named = byGrid.get(`${String(monster.grid.x)},${String(monster.grid.y)}`);
-    if (named === void 0 || named.raceIndex !== monster.raceIndex) continue;
-    const view = {
-      id: named.id,
-      race: monster.race,
-      raceIndex: monster.raceIndex,
-      grid: { x: monster.grid.x, y: monster.grid.y },
-      visible: monster.visible,
-      hp: monster.hp,
-      maxHp: monster.maxHp,
-      speed: monster.speed,
-      asleep: monster.asleep,
-      afraid: monster.afraid,
-      confused: monster.confused,
-      stunned: monster.stunned,
-      level: monster.level,
-      poisoned: monster.poisoned,
-      raceFlags: [...monster.raceFlags],
-      unique: monster.unique,
-      questGuardian: monster.questGuardian,
-      finalGuardian: monster.finalGuardian,
-      spellFlags: [...monster.spellFlags],
-      knownSpellFlags: [...monster.knownSpellFlags]
-    };
-    if (monster.raceId !== void 0) view.raceId = monster.raceId;
-    if (monster.glyph !== void 0) view.glyph = monster.glyph;
-    out.push(view);
-  }
-  return out;
-}
-function simulationView(floors) {
-  const loadout = (view) => ({
-    player: playerView(view.player, floors),
-    equipment: view.equipment.map((item) => item === null ? null : itemView(item)),
-    inventory: view.inventory.map((item) => itemView(item)),
-    stats: writable(view.stats)
-  });
-  return (simulation) => ({
-    before: loadout(simulation.before),
-    after: loadout(simulation.after),
-    delta: writable(simulation.delta),
-    placements: simulation.placements.map((placement) => ({ slot: placement.slot, worn: itemView(placement.worn), displaced: placement.displaced === null ? null : itemView(placement.displaced) })),
-    unresolved: writable(simulation.unresolved)
-  });
-}
-async function readWorld(api, reads) {
-  const known = await valueOf2(api.view.world());
-  if (known === null || known.player === null) return null;
-  const options = typeof api.view.options === "function" ? await valueOf2(api.view.options()) : null;
-  const birthRandarts = typeof options?.birth?.birth_randarts === "boolean" ? options.birth.birth_randarts : null;
-  const { statics } = reads;
-  const player = playerView(known.player, statics.floors);
-  const analyze = await itemAnalyzer(api);
-  const adapt = (item) => itemView(item, analyze);
-  const inventory = (known.inventory ?? []).map(adapt);
-  const equipment2 = (known.equipment ?? []).map((item) => item === null ? null : adapt(item));
-  const quiver = (known.quiver ?? []).map(adapt);
-  const floorHere = (known.floorHere ?? []).map(adapt);
-  const monsters = await monsterViews(known, reads);
-  if (reads.truth !== null) await reads.races.ensure(reads.truth, monsters.map((monster) => monster.raceIndex));
-  await reads.activations.ensure(api, [...equipment2, ...inventory, ...(known.stores ?? []).flatMap((store2) => store2.stock.map(adapt))]);
-  reads.loadouts.begin(gearSignature(known.inventory ?? [], known.equipment ?? [], known.stores ?? [], known.player));
-  const width = known.level?.width ?? 0;
-  const height = known.level?.height ?? 0;
-  const cells = /* @__PURE__ */ new Map();
-  for (const cell2 of known.level?.cells ?? []) cells.set(cell2.y * width + cell2.x, cell2);
-  const occupants = /* @__PURE__ */ new Map();
-  for (const monster of monsters) occupants.set(monster.grid.y * width + monster.grid.x, monster.id);
-  const cell = (x, y) => {
-    if (x < 0 || y < 0 || x >= width || y >= height) return null;
-    const occupant = player.grid.x === x && player.grid.y === y ? -1 : occupants.get(y * width + x) ?? 0;
-    const remembered = cells.get(y * width + x);
-    if (remembered === void 0) {
-      return { x, y, feat: 0, passable: false, inView: false, seen: false, known: false, monster: occupant, objectCount: 0, knownObjectCount: 0, glow: false, trap: false, vault: false };
-    }
-    const memory = remembered.remembered;
-    const view2 = {
-      x,
-      y,
-      feat: memory.feat,
-      passable: memory.passable,
-      inView: remembered.visible,
-      seen: remembered.seen,
-      known: true,
-      vault: remembered.vault,
-      monster: occupant,
-      objectCount: memory.objects.length,
-      knownObjectCount: memory.objects.length,
-      /* borg_check_dark_only uses glow; the known view limits it to visible grids. */
-      glow: remembered.visible && remembered.glow,
-      /* The disarm command's own check: a visible trap whose kind is a TRAP and that is not disabled. */
-      trap: memory.traps.some((trap) => !trap.disabled && statics.trapKinds[trap.index] === true)
-    };
-    if (memory.featCode !== void 0) view2.featCode = memory.featCode;
-    return view2;
-  };
-  const kinds = /* @__PURE__ */ new Map();
-  const noteKinds = (items) => {
-    for (const item of items) {
-      const index = /^kind:(\d+)$/.exec(item.kindKey);
-      if (!item.aware || index === null) continue;
-      kinds.set(`${String(item.tval)}:${String(item.sval)}`, { cost: statics.kindCosts[Number(index[1])] ?? 0, aware: true });
-    }
-  };
-  noteKinds(inventory);
-  noteKinds(quiver);
-  noteKinds(floorHere);
-  noteKinds(equipment2.filter((item) => item !== null));
-  const floorOf = (x, y) => (cells.get(y * width + x)?.remembered.items ?? []).map(adapt);
-  for (const remembered of cells.values()) noteKinds((remembered.remembered.items ?? []).map(adapt));
-  const view = {
-    apiVersion: "2.0.0",
-    turn: () => known.turn ?? 0,
-    player: () => writable(player),
-    monsters: () => monsters.map((monster) => writable(monster)),
-    cell,
-    mapBounds: () => ({ width, height }),
-    inventory: () => [...inventory],
-    quiver: () => [...quiver],
-    equipment: () => [...equipment2],
-    floorItems: (x, y) => x === player.grid.x && y === player.grid.y ? [...floorHere] : floorOf(x, y),
-    target: () => known.target === null ? null : { midx: known.target.monster ?? 0, grid: { x: known.target.grid.x, y: known.target.grid.y } },
-    messages: () => reads.messages?.drain() ?? [],
-    stores: () => (known.stores ?? []).map((store2) => ({ ...writable(store2), stock: store2.stock.map((item) => storeItemView(item, analyze)) })),
-    spellbooks: () => (known.spellbooks ?? []).map((book) => writable(book)),
-    constants: () => ({ ...statics.constants }),
-    inputToken: () => ({ epoch: known.token.epoch, revision: known.token.revision }),
-    simulateLoadout: (change) => reads.loadouts.answer(change)
-  };
-  return { view, facts: { shopnum: known.player.shopnum, kinds, birthRandarts } };
-}
-
-// src/api2/host.ts
-var unit = () => void 0;
-var NO_FACTS = { shopnum: null, kinds: /* @__PURE__ */ new Map() };
-function createBridge(mod2) {
-  const truth = borgTruth(mod2);
-  const races = new RaceBook();
-  const activations = new ActivationBook();
-  const loadouts = new LoadoutBook();
-  let statics = null;
-  let feed = null;
-  let input = null;
-  let facts = NO_FACTS;
-  let blows = [];
-  let spells = [];
-  let magic = null;
-  let frame = null;
-  let symbols = /* @__PURE__ */ new Map();
-  const objects = {
-    lookupKind: (tval, sval) => {
-      const activation = activations.kind(tval, sval);
-      const price = facts.kinds.get(`${String(tval)}:${String(sval)}`);
-      return activation === null && price === void 0 ? null : { activation, ...price === void 0 ? {} : { cost: price.cost, aware: price.aware } };
-    },
-    findEgo: (name) => ({ activation: activations.ego(name) }),
-    findArtifact: (name) => ({ activation: activations.artifact(name) })
-  };
-  return {
-    hasTruth: truth !== null,
-    async prime() {
-      const engine = mod2.engine;
-      if (engine === void 0) throw new Error("the game gave the Borg no engine, so it cannot bind the engine's constants");
-      bindCore(engine.core);
-      if (!coreIsBound()) throw new Error("the Borg could not take the engine from the engine domain");
-      const [constants, floors, traps, costs, actions, messages] = await Promise.all([gameConstants(mod2), gradeFloors(mod2), trapKinds(mod2), kindCosts(mod2), blowActions(mod2), spellMessages(mod2)]);
-      statics = { constants, floors, trapKinds: traps, kindCosts: costs };
-      blows = actions;
-      spells = messages;
-      magic = await magicRecords(mod2, engine.core.EFFECT_ENTRIES);
-      frame = await frameRecords(mod2);
-      symbols = await monsterSymbols(mod2);
-      feed = await watchMessages(mod2);
-    },
-    async readWorld() {
-      if (statics === null) return null;
-      const world = await readWorld(mod2, { statics, races, activations, loadouts, truth, messages: feed ?? void 0 });
-      if (world !== null) facts = world.facts;
-      return world;
-    },
-    setInput(next) {
-      input = next;
-    },
-    input: () => input,
-    loadoutsPending: () => loadouts.pending,
-    async settleLoadouts() {
-      if (statics === null) return 0;
-      return loadouts.settle(mod2, simulationView(statics.floors));
-    },
-    resolverInput() {
-      return {
-        raceRecord: (ridx) => races.get(ridx),
-        raceSymbol: (ridx) => symbols.get(ridx),
-        objects,
-        birthRandarts: () => facts.birthRandarts ?? null,
-        /* borg_think dispatches on the store screen, not the entrance grid (borg-think.c:324). */
-        shopnum: () => input?.phase === "store" ? facts.shopnum : null,
-        kindCost: (tval, sval) => facts.kinds.get(`${String(tval)}:${String(sval)}`) ?? null,
-        blowMethods: blows.map((message) => ({ messages: [message] })),
-        monsterSpells: spells,
-        ...magic,
-        ...frame ? { frame } : {}
-      };
-    },
-    async dispose() {
-      await feed?.stop().catch(unit);
-      feed = null;
-    }
+    birthRandarts: () => input.birthRandarts?.() ?? null,
+    raceBase: (ridx) => input.raceBase?.(ridx)
   };
 }
 
@@ -19370,6 +19650,7 @@ function createTick(bridge2, borg) {
   let lastScene = "";
   let lastCommand = "";
   let stalls = 0;
+  let lastLevel;
   return async (mod2, input) => {
     bridge2.setInput(input);
     if (input.prompt !== null) {
@@ -19379,6 +19660,11 @@ function createTick(bridge2, borg) {
     if (input.phase !== "play" && input.phase !== "store") return;
     const world = await bridge2.readWorld();
     if (world === null) return;
+    if (world.levelId !== void 0) {
+      const depth = world.view.player().depth;
+      if (lastLevel && lastLevel.id !== world.levelId && lastLevel.depth === depth) borg.resetLevel?.();
+      lastLevel = { id: world.levelId, depth };
+    }
     let facade = createActFacade();
     const shopNum = world.facts.shopnum;
     const canDecide = input.phase === "play" || shopNum !== null && shopNum >= 0;
@@ -19477,7 +19763,22 @@ async function begin(mod2) {
   void bridge?.dispose();
   const made = createBridge(mod2);
   bridge = made;
-  await made.prime();
+  let rollingOn = false;
+  await made.prime(async ({ report }) => {
+    if (report?.outcome !== "death" || rollingOn || made !== bridge || !mod2.manage?.saves) return;
+    rollingOn = true;
+    try {
+      const { mode } = await readBirthPreferences(mod2.store.prefs);
+      const input = await mod2.view.input();
+      if (made !== bridge || !input.ok || input.value.phase !== "dead" || input.value.driver.kind !== "controller" || input.value.driver.owner !== mod2.meta.id) return;
+      const result = await mod2.manage.saves.create(
+        mode === "manual" ? void 0 : mode === "repeat" ? { like: report.birth, resumeAutoplayer: true } : { resumeAutoplayer: true }
+      );
+      if (!result.ok) mod2.meta.log(`the Borg could not start the next character: ${result.message}`);
+    } catch (error) {
+      mod2.meta.log(`the Borg could not start the next character: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  });
   const cfg = cfgFromFlags(mod2.meta.flags);
   setBuffTimerSafetyNet(mod2.meta.flags["bugfix.borgFixes"] ?? true);
   const borg = createBorg({ resolvers: makeCoreResolvers(made.resolverInput()), cfg });
@@ -19490,6 +19791,7 @@ async function begin(mod2) {
     },
     installMemory(mod2.store.install)
   );
+  registerBirthSettings(mod2);
   mod2.meta.log(
     made.hasTruth ? "the Borg has the keyboard, with danger vision over the monsters the character perceives, activation identity, the in-shop signal and loadout evaluation" : "the Borg has the keyboard, but the game gave it no truth domain: it plays from the known world only, with monster hit points read from health bands"
   );
@@ -19501,10 +19803,26 @@ async function begin(mod2) {
     grid.feat = 0;
     grid.info &= ~(BORG_MARK | BORG_VIEW);
   };
-  return { bridge: made, tick: createTick(made, { controller: borg.controller, rewind: borg.rewind, forget }) };
+  return { bridge: made, tick: createTick(made, {
+    controller: borg.controller,
+    rewind: borg.rewind,
+    forget,
+    resetLevel: () => {
+      borg.world.resetLevel = true;
+    }
+  }) };
 }
 var definition = {
-  api: ">=2.3.0 <3.0.0",
+  api: ">=2.9.0 <3.0.0",
+  onDeath: "end",
+  birth(mod2) {
+    if (!mod2.meta.controllerArmed) return void 0;
+    return {
+      async show(session) {
+        return presentBirth(session, await readBirthPreferences(mod2.store.prefs));
+      }
+    };
+  },
   async start(mod2) {
     running = begin(mod2).catch((error) => {
       mod2.meta.log(`the Borg could not start: ${error instanceof Error ? error.message : String(error)}`);

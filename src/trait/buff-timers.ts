@@ -19,8 +19,8 @@
  *
  * TWO SHAPES, AND THE DIFFERENCE IS LOAD-BEARING.
  *
- *  - Protection from evil and haste are RAISED by the timer and never lowered
- *    by it (borg-trait.c:3013-3022, both written as `if (!flag && timer)`).
+ *  - Protection from evil, haste, and sprint are RAISED by their timers and never
+ *    lowered by them (borg_notice_player, 25122558f).
  *    A missed "on" message for those two is repaired; a missed "off" message
  *    is not. Preserved exactly rather than tidied into the other shape: the
  *    rungs reading `temp.fast` also decide speed-potion spending, and a flag
@@ -87,7 +87,8 @@ export function borgCheatBuffTimers(
 
   /* Raised by the timer, never lowered by it (:3013-3022). */
   if (!temp.protFromEvil && on(s.protEvil)) temp.protFromEvil = true;
-  if (!temp.fast && (on(s.fast) || on(s.sprint))) temp.fast = true;
+  if (!temp.fast && on(s.fast)) temp.fast = true;
+  if (!temp.sprint && on(s.sprint)) temp.sprint = true;
 
   /* Assigned from the timer, so the engine clears a stale flag (:3023-3037). */
   temp.resAcid = on(s.resAcid);

@@ -42,12 +42,12 @@ describe("C caution retreats before teleport escape", () => {
     expect(borgEscape).not.toHaveBeenCalled();
     expect(world.self.goal.type).toBe(0);
   });
-  it.each([FEAT.NONE, FEAT.PASS_RUBBLE, FEAT.LAVA])("rejects terrain %s as a retreat destination while accepting plain floor", (feat) => {
+  it.each([[FEAT.NONE, false], [FEAT.PASS_RUBBLE, true], [FEAT.LAVA, false]] as const)("checks retreat destination %s with passability %s", (feat, passable) => {
     const { ctx, world, flow, t } = scene();
     t[BI.IFIRE] = 1;
     world.map.at(11, 10).feat = feat;
     world.map.at(12, 10).info = 0;
-    expect(borgStrategicRetreat(ctx, flow, 8, false, false)).toBeNull();
+    expect(borgStrategicRetreat(ctx, flow, 8, false, false)).toEqual(passable ? { code: "walk", dir: 6 } : null);
     world.map.at(11, 10).feat = FEAT.FLOOR;
     expect(borgStrategicRetreat(ctx, flow, 8, false, false)).toEqual({ code: "walk", dir: 6 });
   });

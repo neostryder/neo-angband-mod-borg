@@ -24,6 +24,13 @@ export function frameFromRecords(race: Json | undefined, cls: Json | undefined):
   const r = statsOf(race);
   const c = statsOf(cls);
   const frame: BorgFrame = { statAdj: r.map((v, i) => v + (c[i] ?? 0)) };
+  const values = race?.["values"];
+  if (Array.isArray(values)) {
+    for (const value of values) {
+      const acid = typeof value === "string" ? /^RES_ACID\[(-?\d+)\]$/u.exec(value) : null;
+      if (acid) frame.acidResistance = Number(acid[1]) > 0;
+    }
+  }
   const magic = cls?.["magic"];
   if (magic !== null && typeof magic === "object" && !Array.isArray(magic)) {
     const m = magic as Json;

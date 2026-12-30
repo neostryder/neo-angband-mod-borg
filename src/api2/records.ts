@@ -9,9 +9,9 @@
  */
 
 import type { JsonRecord, KnownPlayer, ModApi2 } from "@rpgm-tools/neo-angband-mod-sdk";
-import type { GameConstants, ItemView } from "@rpgm-tools/neo-angband-core";
+import type { ItemView } from "@rpgm-tools/neo-angband-core";
 import type { ItemAnalysis } from "../item/deps.js";
-import { RSF } from "../core-api.js";
+import { RSF, type BorgGameConstants } from "../core-api.js";
 import type { BorgContext } from "../context.js";
 import { frameBook } from "../trait/frame.js";
 
@@ -91,25 +91,34 @@ export async function kindCosts(api: Content): Promise<readonly number[]> {
   return records.map((record) => (typeof record["cost"] === "number" ? record["cost"] : 0));
 }
 
+interface MonsterIdentity {
+  readonly symbol?: string;
+  readonly base?: string;
+}
+
 /** Bound indexes survive refused mod records; symbols inherit from monster bases. */
-export async function monsterSymbols(api: Content): Promise<ReadonlyMap<number, string>> {
+export async function monsterIdentities(api: Content): Promise<ReadonlyMap<number, MonsterIdentity>> {
   const [races, bases, bound] = await Promise.all([
     valueOf(api.content.records("monster")), valueOf(api.content.records("monster_base")),
     valueOf(api.content.boundRecords("monster")),
   ]);
   const baseSymbols = new Map((bases ?? []).map((base) => [base["name"], base["glyph"]]));
-  const byName = new Map<string, string>();
+  const byName = new Map<string, MonsterIdentity>();
   for (const race of races ?? []) {
     const name = race["name"];
-    const symbol = race["glyph"] ?? baseSymbols.get(race["base"]);
-    if (typeof name === "string" && typeof symbol === "string" && !byName.has(name)) byName.set(name, symbol);
+    const base = race["base"];
+    const symbol = race["glyph"] ?? baseSymbols.get(base);
+    if (typeof name === "string" && !byName.has(name)) byName.set(name, {
+      ...(typeof symbol === "string" ? { symbol } : {}),
+      ...(typeof base === "string" ? { base } : {}),
+    });
   }
-  const symbols = new Map<number, string>();
+  const identities = new Map<number, MonsterIdentity>();
   for (const race of bound ?? []) {
-    const symbol = byName.get(race.name);
-    if (symbol !== undefined) symbols.set(race.index, symbol);
+    const identity = byName.get(race.name);
+    if (identity !== undefined) identities.set(race.index, identity);
   }
-  return symbols;
+  return identities;
 }
 
 export type ItemAnalyzer = (item: ItemView) => ItemAnalysis;
@@ -220,7 +229,7 @@ export async function frameRecords(api: Content): Promise<NonNullable<BorgContex
 }
 
 /** The constants the game reads from its constants records; every other one keeps its built-in value. */
-const DEFAULT_CONSTANTS: GameConstants = {
+const DEFAULT_CONSTANTS: BorgGameConstants = {
   moveEnergy: 100,
   maxSight: 20,
   maxRange: 20,
@@ -245,10 +254,13 @@ const DEFAULT_CONSTANTS: GameConstants = {
 };
 
 /** Section and label of each constant the game takes from its records. */
-const CONSTANT_SOURCES: Readonly<Partial<Record<keyof GameConstants, readonly [string, string]>>> = {
+const CONSTANT_SOURCES: Readonly<Partial<Record<keyof BorgGameConstants, readonly [string, string]>>> = {
   maxSight: ["player", "max-sight"],
   maxRange: ["player", "max-range"],
   floorSize: ["carry-cap", "floor-size"],
+  /* borg_best_stuff_aux (54880cec7) follows the composed pack and home limits. */
+  packSize: ["carry-cap", "pack-size"],
+  storeInvenMax: ["store", "inven-max"],
   maxDepth: ["world", "max-depth"],
   stairSkip: ["world", "stair-skip"],
   dayLength: ["world", "day-length"],
@@ -259,7 +271,7 @@ const CONSTANT_SOURCES: Readonly<Partial<Record<keyof GameConstants, readonly [s
   levelMonsterMax: ["level-max", "monsters"],
 };
 
-export async function gameConstants(api: Content): Promise<GameConstants> {
+export async function gameConstants(api: Content): Promise<BorgGameConstants> {
   const records = (await valueOf(api.content.records("constants"))) ?? [];
   const lookup = (section: string, label: string): number | undefined => {
     for (const record of records) {
@@ -271,8 +283,8 @@ export async function gameConstants(api: Content): Promise<GameConstants> {
     }
     return undefined;
   };
-  const out: GameConstants = { ...DEFAULT_CONSTANTS };
-  for (const [field, source] of Object.entries(CONSTANT_SOURCES) as [keyof GameConstants, readonly [string, string]][]) {
+  const out: BorgGameConstants = { ...DEFAULT_CONSTANTS };
+  for (const [field, source] of Object.entries(CONSTANT_SOURCES) as [keyof BorgGameConstants, readonly [string, string]][]) {
     const value = lookup(source[0], source[1]);
     if (value !== undefined) out[field] = value;
   }

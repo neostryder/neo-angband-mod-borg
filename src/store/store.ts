@@ -374,7 +374,7 @@ export function packSlots(ctx: BorgContext, d?: StoreDeps): number {
   const quiver = ctx.view.quiver?.();
   const slots = quiver === undefined ? st(ctx, BI.QUIVER_SLOTS) : Math.ceil(quiver.reduce((count, item) =>
     count + item.number * (([TV.SHOT, TV.ARROW, TV.BOLT] as readonly number[]).includes(item.tval) ? 1 : 5), 0) / 40);
-  return packSize(d) - slots;
+  return (d?.packSize ?? ctx.view.constants().packSize ?? PACK_SIZE) - slots;
 }
 
 /**
@@ -412,7 +412,7 @@ export function homeWares(ctx: BorgContext): StoreItemView[] {
 
 /** borg_home_full (borg-store.c:46): the last home slot is occupied. */
 export function borgHomeFull(ctx: BorgContext, d?: StoreDeps): boolean {
-  return homeWares(ctx).length >= storeInvenMax(d);
+  return homeWares(ctx).length >= (d?.storeInvenMax ?? ctx.view.constants().storeInvenMax ?? STORE_INVEN_MAX);
 }
 
 /* ------------------------------------------------------------------ *

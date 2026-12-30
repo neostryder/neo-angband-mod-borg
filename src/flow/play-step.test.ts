@@ -196,7 +196,7 @@ describe("borg_play_step through the session item dependencies", () => {
   });
 
   it("walks across a trap when perception records a scary monster", () => {
-    const { ctx, play } = step({ trap: true, player: { level: 5 }, monsters: [{ race: "Grip", grid: { x: 15, y: 10 } }], equipment: [activation("DISABLE_TRAPS")] });
+    const { ctx, play } = step({ trap: true, player: { level: 5 }, monsters: [{ race: "Grip, Farmer Maggot's Dog", grid: { x: 15, y: 10 } }], equipment: [activation("DISABLE_TRAPS")] });
     expect(ctx.world.facts.scaryGuyOnLevel).toBe(true);
     expect(play()).toEqual({ code: "walk", dir: 6 });
     expect(ctx.world.map.at(11, 10).trap).toBe(true);

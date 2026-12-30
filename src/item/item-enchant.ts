@@ -15,7 +15,7 @@ import { BI } from "../trait/trait-index.js";
 import { borgCfg } from "../trait/config.js";
 import { TV, SVAL } from "./svals.js";
 import type { ItemDeps } from "./deps.js";
-import { trait, isIdent, withItemTarget } from "./deps.js";
+import { trait, clockOf, isIdent, withItemTarget } from "./deps.js";
 import { Spell, borgSpellOkayFail, borgSpellFail } from "./magic.js";
 import { borgActivateItem, borgReadScroll } from "./item-use.js";
 import { borgDecurseAny } from "./item-decurse.js";
@@ -180,8 +180,6 @@ function isMeleeWeapon(item: ItemView): boolean {
 
 /**
  * borg_enchanting (enchant.c:578): decurse, then (town only) brand/enchant.
- * The "sitting on a level forever" time guards are P8.6 clock concerns and are
- * omitted; the decurse-then-town-only-enchant ordering is preserved.
  */
 export function borgEnchanting(
   ctx: BorgContext,
@@ -189,6 +187,9 @@ export function borgEnchanting(
   playerHas?: (flag: string) => boolean,
 ): AgentCommand | null {
   if (trait(ctx, BI.ISBLIND) || trait(ctx, BI.ISCONFUSED)) return null;
+  // borg_enchanting (5cea6de0a) gives up on upkeep after a long stay.
+  const maxAge = trait(ctx, BI.CDEPTH) ? 5500 : 3501;
+  if (clockOf(ctx, d) - (d?.began ?? 0) > maxAge) return null;
 
   const decurse = borgDecurseAny(ctx, d, playerHas);
   if (decurse) return decurse;

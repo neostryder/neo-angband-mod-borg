@@ -1,4 +1,4 @@
-/** Port41: real beta.3 public loadout frames; retain C238's separate modifier bug. */
+/** Registered item light modifiers are read from the same public loadout as player light. */
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
@@ -67,11 +67,11 @@ describe("light base from actual known loadouts (port41)", () => {
     ["Warrior", "none", 0, 0],
     ["Warrior", "torch", 2, 2],
     ["Warrior", "spent-torch", 0, 0],
-    ["Warrior", "phial", 4, 8],
+    ["Warrior", "phial", 4, 4],
     ["Necromancer", "none", 0, 1],
     ["Necromancer", "torch", 2, 2],
     ["Necromancer", "spent-torch", 0, 1],
-    ["Necromancer", "phial", 3, 7],
+    ["Necromancer", "phial", 3, 3],
   ] as const)("%s with %s preserves C equipment-light calculation", (cls, light, derived, expected) => {
     const { ctx, publicFrame } = frame(cls, light);
     expect(publicFrame.player.light).toBe(derived);

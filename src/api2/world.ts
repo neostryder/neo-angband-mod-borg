@@ -28,8 +28,8 @@
  */
 
 import type { KnownItem, KnownLevelCell, KnownMonster, KnownPlayer, KnownStoreItem, KnownWorldData, LoadoutSimulation, ModApi2 } from "@rpgm-tools/neo-angband-mod-sdk";
-import type { AgentView, GameConstants, ItemView, LoadoutSimulation as CoreLoadoutSimulation, MonsterView, PlayerView, StoreItemView, StoreView } from "@rpgm-tools/neo-angband-core";
-import type { BorgCell } from "../core-api.js";
+import type { AgentView, ItemView, LoadoutSimulation as CoreLoadoutSimulation, MonsterView, PlayerView, StoreItemView, StoreView } from "@rpgm-tools/neo-angband-core";
+import type { BorgCell, BorgGameConstants } from "../core-api.js";
 import type { MessageFeed } from "./feed.js";
 import type { ActivationBook, LoadoutBook, RaceBook } from "./caches.js";
 import { gearSignature } from "./caches.js";
@@ -56,7 +56,7 @@ function writable<T>(value: T): Writable<T> {
 
 /** What never changes during a session, read once when the mod starts. */
 export interface Statics {
-  readonly constants: GameConstants;
+  readonly constants: BorgGameConstants;
   readonly floors: GradeFloors;
   /** Whether each trap kind, by index, is a trap in the disarm command's sense. */
   readonly trapKinds: readonly boolean[];
@@ -85,6 +85,7 @@ export interface WorldFacts {
 }
 
 export interface World {
+  readonly levelId?: number;
   readonly view: AgentView;
   readonly facts: WorldFacts;
 }
@@ -329,5 +330,5 @@ export async function readWorld(api: Api2Reads, reads: WorldReads): Promise<Worl
     inputToken: () => ({ epoch: known.token.epoch, revision: known.token.revision }),
     simulateLoadout: (change) => reads.loadouts.answer(change as never),
   };
-  return { view, facts: { shopnum: known.player.shopnum, kinds, birthRandarts } };
+  return { view, ...(known.level ? { levelId: known.level.levelId } : {}), facts: { shopnum: known.player.shopnum, kinds, birthRandarts } };
 }

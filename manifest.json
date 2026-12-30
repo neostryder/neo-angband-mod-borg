@@ -4,12 +4,12 @@
   "data": {
     "id": "borg",
     "name": "Borg",
-    "version": "1.4.0-beta.6",
-    "api": ">=2.3.0 <3.0.0",
+    "version": "1.4.0-beta.7",
+    "api": ">=2.9.0 <3.0.0",
     "runtime": "in-process",
     "engine": {
-      "range": ">=1.23.0-beta.5",
-      "because": "The first Neo Angband release with mod API 2.1.0, so the Borg learns which uniques are dead, whether a chest's trap is known, a stable ID for each item, and how long each timed effect has left."
+      "range": ">=1.23.0-beta.7",
+      "because": "Borg needs mod API 2.9.0 from Neo Angband 1.23.0-beta.7 to use your saved birth preferences before it creates the next character."
     },
     "dependencies": {
       "required": {
@@ -35,6 +35,8 @@
       "input:intent",
       "input:prompt.reply",
       "event:message",
+      "event:run-end",
+      "ui:birth.replace",
       "ui:title",
       "profiles:manage",
       "saves:manage"
@@ -43,6 +45,24 @@
     "author": "neostryder",
     "license": "GPL-2.0-only",
     "repository": "https://github.com/neostryder/neo-angband-mod-borg",
+    "payload": {
+      "files": [
+        "manifest.json",
+        "plugin.js",
+        "README.md",
+        "LICENSE.md",
+        "CHANGELOG.md",
+        "SETTINGS.md",
+        "TERMS.md",
+        "SECURITY.md",
+        "CODE_OF_CONDUCT.md",
+        "AI_USAGE_POLICY.md",
+        "PLANNED.md",
+        "docs/API2-MIGRATION.md",
+        "docs/README.md",
+        "docs/img/borg-autoplay.jpg"
+      ]
+    },
     "shape": "plugin",
     "facets": [
       "plugin"

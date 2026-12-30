@@ -153,6 +153,7 @@ export function fakeGame(options: FakeGameOptions = {}): FakeGame {
   const listeners = new Map<string, (payload: never) => void>();
   const unsubscribed: string[] = [];
   const installSlot = { value: null as unknown };
+  const prefsSlot = { value: null as unknown };
   const noscore = options.noscore ?? 0;
 
   const input = (over: Partial<Api2InputState> = {}): Api2InputState =>
@@ -214,7 +215,10 @@ export function fakeGame(options: FakeGameOptions = {}): FakeGame {
       records: (_file: string): ReturnType<ModApi2["content"]["records"]> => ok([] as readonly JsonRecord[]),
       activation: () => ok(null),
     },
-    store: { install: { get: () => ok(installSlot.value), set: (value: unknown) => { installSlot.value = value; return ok(null); } } },
+    store: {
+      install: { get: () => ok(installSlot.value), set: (value: unknown) => { installSlot.value = value; return ok(null); } },
+      prefs: { get: () => ok(prefsSlot.value), set: (value: unknown) => { prefsSlot.value = value; return ok(null); } },
+    },
     ...(truth === undefined ? {} : { truth }),
   } as unknown as ModApi2;
 

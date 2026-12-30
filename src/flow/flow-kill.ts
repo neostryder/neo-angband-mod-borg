@@ -41,7 +41,7 @@ import {
   borgFlowSpread,
   type FlowState,
 } from "./flow.js";
-import { borgFlowFarFromStairs, nearestUpStair } from "./flow-misc.js";
+import { borgFlowFarFromStairs } from "./flow-misc.js";
 import { syncStairsFromMap } from "./flow-stairs.js";
 
 /**
@@ -89,11 +89,15 @@ export function borgFlowKill(
   }
 
   syncStairsFromMap(ctx, flow);
-  const bStair = nearestUpStair(ctx, flow);
-  const bJ =
-    bStair === -1
-      ? -1
-      : distance(w.self.c.x, w.self.c.y, flow.less.x[bStair]!, flow.less.y[bStair]!);
+  // borg_flow_kill (446e6b26c) keeps the closest up stair as the pursuit leash.
+  let bStair = -1;
+  let bJ = Infinity;
+  for (let i = 0; i < flow.less.num; i++) {
+    const j = distance(w.self.c.x, w.self.c.y, flow.less.x[i]!, flow.less.y[i]!);
+    if (j > bJ) continue;
+    bStair = i;
+    bJ = j;
+  }
 
   for (const [ki, kill] of w.kills.entries()) {
     const x9 = kill.pos.x;
@@ -146,17 +150,18 @@ export function borgFlowKill(
         continue;
     }
 
-    /* Avoid getting surrounded by groups when both are out of a hall */
+    /* borg_flow_kill (380ab3038) checks each group monster against its own hallway. */
     if (borgInHall && flow.hooks.monsterHasFlag(w, ki, "GROUP_AI")) {
+      let monsterWalls = 0;
       for (let hx = -1; hx <= 1; hx++) {
         for (let hy = -1; hy <= 1; hy++) {
           if (!w.map.inBounds(hx + x, hy + y)) continue;
           const ag2 = w.map.at(hx + x, hy + y);
           if (ag2.glyph || (ag2.feat >= FEAT.MAGMA && ag2.feat <= FEAT.PERM))
-            hallWalls++;
-          if (hallWalls < 4) skipMonster = true;
+            monsterWalls++;
         }
       }
+      if (monsterWalls < 4) skipMonster = true;
     }
 
     /* Skip a monster 2 away that could hit me as I close (no ranged/immobile) */
@@ -597,11 +602,7 @@ function borgFollowKill(ctx: BorgContext, flow: FlowState, i: number): void {
     return;
   }
 
-  /* prevent overflows */
-  if (w.clock > 20000) {
-    w.kills.delete(i, w);
-    return;
-  }
+  /* borg_follow_kill (5cea6de0a) leaves expiry to the age of the record. */
 
   /* Some never move, and some are asleep: no reason to follow them, but forget
    * one the Borg is standing on. */

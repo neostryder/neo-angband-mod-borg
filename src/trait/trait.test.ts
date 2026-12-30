@@ -212,19 +212,26 @@ describe("borg_notice equipment derivation", () => {
     expect(t[BI.WEIGHT]).toBe(250);
   });
 
-  it("ignores _2 brands (borg only sees the _3 element brand)", () => {
-    const weapon = item({ tval: 9, dd: 1, ds: 4, weight: 30, brands: ["ACID_2"] });
+  it.each([["ACID_2", 4], ["ACID_3", 5], ["POIS_2", 6], ["POIS_3", 7]] as const)("values the known %s brand", (brand, factor) => {
+    const weapon = item({ tval: 9, dd: 1, ds: 4, weight: 30, brands: [brand] });
     const ctx = mkCtx({}, equipArray({ 0: weapon }));
+    const plain = mkCtx({}, equipArray({ 0: { ...weapon, brands: [] } }));
     borgNotice(ctx);
-    expect(ctx.world.self.trait[BI.WB_ACID]).toBe(0);
+    borgNotice(plain);
+    expect(borgPower(ctx) - borgPower(plain)).toBe(1 * 4 * 20 * 3 * ctx.world.self.trait[BI.BLOWS]! * factor / 2);
   });
 
-  it("reads slay multipliers per race flag (last-writer-wins)", () => {
+  it("keeps the strongest slays across equipment slots", () => {
     const weapon = item({ tval: 9, dd: 1, ds: 4, weight: 30, slays: ["EVIL_2", "UNDEAD_5"] });
-    const ctx = mkCtx({}, equipArray({ 0: weapon }));
+    const ring = item({ tval: 21, slays: ["UNDEAD_3", "DEMON_5"] });
+    const boots = item({ tval: TV.BOOTS });
+    const ctx = mkCtx({}, equipArray({ 0: weapon, 2: ring, 11: boots }));
     borgNotice(ctx);
     expect(ctx.world.self.trait[BI.WS_EVIL]).toBe(2);
     expect(ctx.world.self.trait[BI.WS_UNDEAD]).toBe(5);
+    expect(ctx.world.self.trait[BI.WS_DEMON]).toBe(5);
+    expect(ctx.world.self.trait[BI.WK_UNDEAD]).toBe(1);
+    expect(ctx.world.self.trait[BI.WK_DEMON]).toBe(1);
   });
 });
 

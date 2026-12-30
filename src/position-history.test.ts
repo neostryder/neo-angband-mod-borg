@@ -57,13 +57,14 @@ async function historyGame(refuse = false) {
 describe("position history through the controller", () => {
   it("records each decision once across loadout retries and keeps the bounce pattern", async () => {
     const run = await historyGame();
+    const start = run.borg.world.clock;
     await run.decide(10, 3, 1, 2);
     expect(run.passes).toEqual([[[10, 3]], [[10, 3]], [[10, 3]]]);
     await run.decide(9, 3);
     await run.decide(10, 3, 1, 2);
     const bounce = [[10, 3], [9, 3], [10, 3]];
     expect(run.passes.slice(-3)).toEqual([bounce, bounce, bounce]);
-    expect(run.borg.world.clock).toBe(1002);
+    expect(run.borg.world.clock).toBe(start + 3);
     expect(run.borg.world.self.timeThisPanel).toBe(3);
     await run.decide(10, 3);
     expect(run.history()).toEqual([...bounce, [10, 3]]);
@@ -83,6 +84,7 @@ describe("position history through the controller", () => {
 
   it("compacts at 75 once per decision, including the first zero-filled tail", async () => {
     const run = await historyGame();
+    const start = run.borg.world.clock;
     for (let x = 1; x <= 74; x++) await run.decide(x, 3);
     const first = Array.from({ length: 74 }, (_, i) => [i + 1, 3]);
     expect(run.history()).toEqual(first);
@@ -93,7 +95,7 @@ describe("position history through the controller", () => {
     await run.decide(76, 3, 1, 2);
     const next = [...compacted.slice(1), [76, 3]];
     expect(run.passes.slice(-3)).toEqual([next, next, next]);
-    expect(run.borg.world.clock).toBe(1075);
+    expect(run.borg.world.clock).toBe(start + 76);
   });
 
   it("records a fresh decision at the same position after a refused command", async () => {
